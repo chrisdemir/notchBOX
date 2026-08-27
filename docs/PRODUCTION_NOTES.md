@@ -1,0 +1,50 @@
+# Notch Box 1.0 – Architektur und Abnahme
+
+## Betroffene Komponenten
+
+- `NotchStateReducer` bleibt die einzige Quelle für Kontextpriorität, Drag-Lock, Pin und Schließen.
+- `OverlayCoordinator` besitzt das transparente All-Spaces-Panel, Displaywahl und unterbrechbare Frame-Übergänge.
+- `NotchShape` ist die gemeinsame animierbare Bézier-Form für Idle, Glance, Compact und Expanded.
+- `AppSettingsStore` speichert ein versioniertes typisiertes Payload pro Mac und Geometrie zusätzlich pro Display. Alte Payloads werden mit sicheren Standardwerten ergänzt.
+- `ScreenshotCaptureService`, `SystemActivityMonitor`, `MediaProviderHub` und `ShelfStore` bleiben von der SwiftUI-Oberfläche getrennt.
+
+## API-Grenzen
+
+- Dateiablage, File Promises, Quick Look, Share Sheet, Core Audio, IOKit-Akkuinformationen, Screen-Recording-Berechtigung und Login-Start verwenden öffentliche macOS-APIs.
+- Interaktive Bereichs- und Fensteraufnahmen werden durch das mit macOS gelieferte `/usr/sbin/screencapture` ausgeführt. Apple stellt für einzelne interaktive Standbilder keine gleichwertige öffentliche Picker-API bereit. Der Aufruf ist in `ScreenshotCaptureService` isoliert und kann später durch ScreenCaptureKit ersetzt werden.
+- Globale Browser-/Fremdmedien verwenden weiterhin die bereits vorhandene, dynamisch geladene MediaRemote-Kompatibilitätsbridge. Music und Spotify besitzen öffentliche Apple-Event-Fallbacks.
+- Der aktuelle Helligkeitswert ist nicht über eine öffentliche macOS-API verfügbar. Der dynamische DisplayServices-Zugriff ist vollständig in `BrightnessCompatibilityBridge` isoliert und fällt auf einen neutralen Wert zurück.
+- Tastaturbeleuchtungswert, Akkus verbundener Geräte sowie Kamera-/Mikrofonnutzung werden nicht behauptet, wenn sie nicht zuverlässig über öffentliche APIs vorliegen. Entsprechende Events bleiben aus.
+
+## Manuelle Testmatrix
+
+### MacBook mit physischer Notch
+
+- Idle liegt vollständig in der Hardware-Aussparung; kein zusätzlicher schwarzer Streifen.
+- Hover, Klick, Shortcut und schneller Richtungswechsel ohne 90°-Schulter oder Form-Sprung.
+- Medien: Play/Pause mit einem Klick, Zurück/Weiter, Cover/Titel, Compact-Datei-Icon.
+- Finder-Dateien und schwebende Screenshot-Miniatur hineinziehen; während des Drags App wechseln und die Zone verlassen.
+- Dateien wieder herausziehen; die Notch darf weder umbauen noch hängen bleiben.
+- Bereich-, Fenster- und Display-Screenshot testen; Notch darf nicht im Bild erscheinen.
+- Systemlautstärke, Mute, internes Audio, Kopfhörer/Bluetooth/USB-Ausgabe wechseln.
+
+### Mac/Display ohne Notch
+
+- Notch-, Insel- und Pill-Form testen.
+- Schulterbreite/-tiefe, Radius, Compact-/Expanded-Maße und drei Presets in der Live-Vorschau prüfen.
+- Mehrere Displays: automatisch, Hauptdisplay, intern, Mauszeiger und „aktives Display“.
+- Uhr in Compact und Expanded mit 12/24 Stunden, Sekunden und Datum testen.
+
+### Künstliche Notch mit 0 Pixel
+
+- Ruhehöhe auf 0 setzen: keine sichtbare Fläche, Aktivierungs- und Drop-Zone bleiben erreichbar.
+- Datei aus Finder direkt auf die geschlossene Zone ziehen; Compact-Drop erscheint sofort und Expanded nach etwa 400 ms.
+- Abbruch stellt Media/Idle wieder her; erfolgreicher Drop bestätigt und kehrt zu Media/Idle zurück.
+
+### Bedienung und Stabilität
+
+- Reduce Motion aktivieren und alle Übergänge wiederholen.
+- VoiceOver für Medienbuttons, Screenshot-Aktion, Pin, Navigation und Dateiaktionen prüfen.
+- Quick Look mit Leertaste, Finder, Share/AirDrop, Entfernen, fehlende Datei und Neu-Zuordnen testen.
+- Einstellungen und Modulreihenfolge ändern, App neu starten und auf einem zweiten Mac getrennte Werte prüfen.
+- Acht Stunden Idle: CPU durchschnittlich unter 1 %, kein stetiges Speicherwachstum, keine dauerhaft laufende Animation.
