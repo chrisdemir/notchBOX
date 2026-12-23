@@ -40,12 +40,9 @@ struct NotchRootView: View {
             MediaHeroView(model: model, artwork: artwork, size: geometry.size)
         }
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
-        // A hint of light along the lower edge; the upper one stays dark.
+        // A hint of light along the edge, in one colour: gradients are costly.
         .overlay {
-            shape.stroke(
-                LinearGradient(colors: [.clear, .white.opacity(0.05), .white.opacity(0.20)], startPoint: .top, endPoint: .bottom),
-                lineWidth: 1.6
-            )
+            shape.stroke(Color.white.opacity(0.13), lineWidth: 1.6)
             .opacity(isIdle ? 0 : 1)
             .allowsHitTesting(false)
         }

@@ -155,7 +155,7 @@ struct PlayerView: View {
     }
 
     private var timeline: some View {
-        TimelineView(.periodic(from: .now, by: media.isPlaying ? 0.5 : 60)) { context in
+        TimelineView(.periodic(from: .now, by: media.isPlaying ? 1 : 60)) { context in
             let elapsed = seekPosition ?? media.elapsed(at: context.date)
             HStack(spacing: 10) {
                 Text(MediaTimeFormatter.string(elapsed))

@@ -44,14 +44,7 @@ struct LivingCoverBackground: View {
     let isMoving: Bool
 
     var body: some View {
-        ZStack {
-            DriftingImage(image: backdrop.image, isMoving: isMoving)
-            Color.black.opacity(backdrop.dimming)
-            LinearGradient(
-                stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.55), location: 0.22), .init(color: .clear, location: 0.6)],
-                startPoint: .top, endPoint: .bottom
-            )
-        }
+        DriftingImage(backdrop: backdrop, isMoving: isMoving)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -59,16 +52,20 @@ struct LivingCoverBackground: View {
 
 /// Core Animation moves the image in the window server, not in this app.
 private struct DriftingImage: NSViewRepresentable {
-    let image: CGImage
+    let backdrop: CoverBackdrop
     let isMoving: Bool
 
     func makeNSView(context: Context) -> DriftingImageView { DriftingImageView() }
-    func updateNSView(_ view: DriftingImageView, context: Context) { view.update(image: image, isMoving: isMoving) }
+    func updateNSView(_ view: DriftingImageView, context: Context) { view.update(backdrop, isMoving: isMoving) }
 }
 
 private final class DriftingImageView: NSView {
     private let layers = [CALayer(), CALayer()]
+    private let dimming = CALayer()
+    /// A gradient layer, because SwiftUI would draw it on the processor.
+    private let fade = CAGradientLayer()
     private var isMoving = false
+    private var image: CGImage?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -80,15 +77,24 @@ private final class DriftingImageView: NSView {
             layer?.addSublayer(item)
         }
         layers[1].opacity = 0.5
+        dimming.backgroundColor = .black
+        layer?.addSublayer(dimming)
+        fade.colors = [1, 0.55, 0].map { CGColor(gray: 0, alpha: $0) }
+        fade.locations = [0, 0.22, 0.6]
+        fade.startPoint = CGPoint(x: 0.5, y: 1)
+        fade.endPoint = CGPoint(x: 0.5, y: 0)
+        layer?.addSublayer(fade)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(image: CGImage, isMoving: Bool) {
-        if (layers[0].contents as! CGImage?) !== image {
+    func update(_ backdrop: CoverBackdrop, isMoving: Bool) {
+        if image !== backdrop.image {
+            image = backdrop.image
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layers.forEach { $0.contents = image }
+            layers.forEach { $0.contents = backdrop.image }
+            dimming.opacity = Float(backdrop.dimming)
             CATransaction.commit()
         }
         guard isMoving != self.isMoving else { return }
@@ -100,6 +106,8 @@ private final class DriftingImageView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        dimming.frame = bounds
+        fade.frame = bounds
         // Large enough to cover every corner at any angle.
         let side = hypot(bounds.width, bounds.height) * 1.15
         for (index, item) in layers.enumerated() {
