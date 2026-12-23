@@ -473,6 +473,12 @@ private struct AppearanceSettingsView: View {
                     set: { settings.displaySettings.matchesMenuBar = $0 }
                 ))
                 if !settings.displaySettings.matchesMenuBar { appearanceSlider("Höhe", \.idleHeight, 0...44) }
+                Toggle("Menüleisten-Symbole ausweichen lassen", isOn: Binding(
+                    get: { settings.menuBarAvoidsIsland },
+                    set: { settings.menuBarAvoidsIsland = $0 }
+                ))
+                Text("Symbole, die unter der Notch lägen, stehen dann links davon. Reicht der Platz nicht, blendet macOS sie aus.")
+                    .foregroundStyle(.secondary)
                 Text("Wenn sie unsichtbar ist, bleibt der Hover- und Klickbereich oben am Bildschirm aktiv.")
                     .foregroundStyle(.secondary)
             }

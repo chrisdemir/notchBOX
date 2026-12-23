@@ -49,6 +49,7 @@ final class AppModel: ObservableObject {
 
     private var reducer = NotchStateReducer()
     private var hoverOpenTask: Task<Void, Never>?
+    private var isPointerOnControls = false
     private var hoverExitTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
     private var dragExitTask: Task<Void, Never>?
@@ -266,12 +267,7 @@ final class AppModel: ObservableObject {
             guard settings.hoverEnabled else { return }
             mediaHub.refresh()
             reducer.reduce(event); publish()
-            hoverOpenTask = Task { [weak self] in
-                guard let self else { return }
-                try? await Task.sleep(for: .seconds(self.settings.hoverDelay))
-                guard !Task.isCancelled else { return }
-                self.send(.hoverDelayElapsed)
-            }
+            restartDwell()
             return
         }
         if case .hoverChanged(false) = event {
@@ -299,6 +295,34 @@ final class AppModel: ObservableObject {
         if old != state { logger.debug("State changed: \(self.stateLogLabel, privacy: .public)") }
         scheduleCloseIfNeeded()
         if case .filesDropped = event { scheduleDropConfirmation() }
+    }
+
+    /// Resting on the island opens it, except on its playback buttons.
+    private func restartDwell() {
+        hoverOpenTask?.cancel()
+        guard settings.hoverEnabled, reducer.isHovering, !isPointerOnControls else { return }
+        if case .expanded = state { return }
+        hoverOpenTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: .seconds(self.settings.hoverDelay))
+            guard !Task.isCancelled else { return }
+            self.send(.hoverDelayElapsed)
+        }
+    }
+
+    func setPointerOnControls(_ onControls: Bool) {
+        guard isPointerOnControls != onControls else { return }
+        isPointerOnControls = onControls
+        restartDwell()
+    }
+
+    /// Width of the playback buttons in the closed island, zero without media.
+    var idleControlsWidth: CGFloat {
+        guard state == .idle, !currentDisplayHasPhysicalNotch,
+              case .media = IdleIslandView.content(model: self, now: Date()) else { return 0 }
+        let count: CGFloat = currentNotchSize.width >= IdleIslandView.detailWidth ? 2 : 1
+        return CGFloat(settings.displaySettings.shoulderWidth) + NotchGeometry.idleControlInset
+            + count * NotchGeometry.idleControlWidth
     }
 
     func addFiles(_ urls: [URL]) {
@@ -351,6 +375,7 @@ final class AppModel: ObservableObject {
         if step > 0, systemAudio.isMuted { toggleSystemMute() }
         setSystemVolume(min(max(systemVolume + step, 0), 1))
         flashVolume()
+        restartDwell()
         return true
     }
 

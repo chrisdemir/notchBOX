@@ -16,8 +16,10 @@ struct IdleIslandView: View {
         _weather = ObservedObject(wrappedValue: model.weather)
     }
 
+    private static let edgePadding: CGFloat = 9
     private var height: CGFloat { model.geometry.size.height }
-    private var showsDetails: Bool { model.geometry.size.width >= 220 }
+    static let detailWidth: CGFloat = 220
+    private var showsDetails: Bool { model.geometry.size.width >= Self.detailWidth }
 
     static func content(model: AppModel, now: Date) -> AmbientNotchContent? {
         AmbientNotchResolver.resolve(
@@ -46,7 +48,7 @@ struct IdleIslandView: View {
                     }
                 }
             }
-            .padding(.horizontal, CGFloat(model.settings.displaySettings.shoulderWidth) + 9)
+            .padding(.horizontal, CGFloat(model.settings.displaySettings.shoulderWidth) + Self.edgePadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(NooksiTypography.font(size: 12, weight: .medium))
@@ -70,11 +72,16 @@ struct IdleIslandView: View {
                     .allowsHitTesting(false)
             }
             Spacer(minLength: 0)
+            // Both buttons appear together, so neither moves under the pointer.
             if model.isPointerInside || !media.isPlaying {
-                playbackButton(media.isPlaying ? "pause.fill" : "play.fill", label: media.isPlaying ? "Pause" : "Wiedergabe", command: .playPause)
-                if model.isPointerInside, showsDetails {
-                    playbackButton("forward.end.fill", label: "Nächster Titel", command: .next)
+                HStack(spacing: 0) {
+                    playbackButton(media.isPlaying ? "pause.fill" : "play.fill", label: media.isPlaying ? "Pause" : "Wiedergabe", command: .playPause)
+                    if showsDetails {
+                        playbackButton("forward.end.fill", label: "Nächster Titel", command: .next)
+                    }
                 }
+                .padding(.trailing, NotchGeometry.idleControlInset - Self.edgePadding)
+                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
             } else {
                 EqualizerBars(color: artwork.palette.color, isPlaying: media.isPlaying)
                     .frame(width: 20, height: max(8, height * 0.48))
@@ -85,14 +92,10 @@ struct IdleIslandView: View {
     private func playbackButton(_ symbol: String, label: LocalizedStringKey, command: MediaCommand) -> some View {
         Button { model.mediaCommand(command) } label: {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(artwork.palette.color)
+                .font(.system(size: 13, weight: .bold))
                 .contentTransition(.symbolEffect(.replace))
-                // The whole height is clickable, not just the small glyph.
-                .frame(width: 26, height: height)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(PremiumPressButtonStyle())
+        .buttonStyle(IdlePlaybackButtonStyle(tint: artwork.palette.color, height: height))
         .help(label)
         .accessibilityLabel(label)
     }
@@ -154,6 +157,39 @@ struct IdleIslandView: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Lautstärke \(Int((level * 100).rounded())) Prozent")
+    }
+}
+
+/// The whole height and width react, not just the small glyph.
+private struct IdlePlaybackButtonStyle: ButtonStyle {
+    let tint: Color
+    let height: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration: configuration, tint: tint, height: height)
+    }
+
+    private struct Label: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        let configuration: ButtonStyleConfiguration
+        let tint: Color
+        let height: CGFloat
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(hovering ? Color.white : tint)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.8 : 1)
+                .frame(width: NotchGeometry.idleControlWidth, height: height)
+                .background {
+                    Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.24 : (hovering ? 0.14 : 0)))
+                        .padding(.vertical, 4).padding(.horizontal, 1)
+                }
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+                .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+                .animation(reduceMotion ? nil : NooksiMotion.press, value: hovering)
+        }
     }
 }
 

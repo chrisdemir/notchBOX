@@ -7,6 +7,7 @@ import AppKit
 final class PointerTracker {
     var region: (() -> PointerRegion?)?
     var insideChanged: ((Bool) -> Void)?
+    var controlsChanged: ((Bool) -> Void)?
     var fileDragChanged: ((Bool) -> Void)?
     var pressChanged: ((Bool) -> Void)?
     var clickedOutside: (() -> Void)?
@@ -14,6 +15,7 @@ final class PointerTracker {
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
 
     private(set) var isInside = false
+    private var isOnControls = false
     private var isDragNear = false
     private var isFileDragActive = false
     private var isPressing = false
@@ -95,6 +97,12 @@ final class PointerTracker {
         // Everything outside the island belongs to the apps below it.
         let ignores = !(inside || isDragNear || isPressing)
         if panel?.ignoresMouseEvents != ignores { panel?.ignoresMouseEvents = ignores }
+        // Reported before entering, so resting on a button never starts to open.
+        let onControls = inside && region.isOnControls(location)
+        if onControls != isOnControls {
+            isOnControls = onControls
+            controlsChanged?(onControls)
+        }
         if inside != isInside {
             isInside = inside
             insideChanged?(inside)

@@ -188,6 +188,9 @@ struct NotchGeometry: Equatable {
     /// Transparent room around the largest island for its shadow.
     static let shadowMargin: CGFloat = 44
     static let hoverGrowth = CGSize(width: 18, height: 5)
+    /// Playback buttons in the closed island reach from edge to edge.
+    static let idleControlWidth: CGFloat = 34
+    static let idleControlInset: CGFloat = 4
 
     let size: CGSize
     let cornerRadius: CGFloat
@@ -268,6 +271,13 @@ struct PointerRegion: Equatable {
     var shoulderWidth: CGFloat
     /// Reach below the screen edge when the island itself is invisible.
     var minimumHeight: CGFloat = 0
+    /// Width at the trailing edge that belongs to the playback buttons. Resting
+    /// there must not open the island.
+    var controlsWidth: CGFloat = 0
+
+    func isOnControls(_ point: CGPoint) -> Bool {
+        controlsWidth > 0 && point.x >= topCenter.x + size.width / 2 - controlsWidth
+    }
 
     func contains(_ point: CGPoint, wasInside: Bool, isDragging: Bool = false) -> Bool {
         let height = max(size.height, minimumHeight)

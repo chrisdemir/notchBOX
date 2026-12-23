@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         menuBarController?.stop()
+        overlay?.stop()
         model.stop(); hotKey.unregister(); areaScreenshotHotKey.unregister(); windowScreenshotHotKey.unregister(); displayScreenshotHotKey.unregister()
     }
 

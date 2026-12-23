@@ -31,8 +31,9 @@ struct PointerTrackerTests {
             tracker = PointerTracker(panel: panel)
             tracker.pointerLocation = { [unowned self] in pointer }
             tracker.region = { [unowned self] in
-                PointerRegion(topCenter: .init(x: 720, y: 900), size: model.geometry.size, shoulderWidth: 12)
+                PointerRegion(topCenter: .init(x: 720, y: 900), size: model.geometry.size, shoulderWidth: 12, controlsWidth: model.idleControlsWidth)
             }
+            tracker.controlsChanged = { [unowned self] in model.setPointerOnControls($0) }
             tracker.insideChanged = { [unowned self] in model.send(.hoverChanged($0)) }
         }
 
@@ -66,6 +67,23 @@ struct PointerTrackerTests {
         rig.move(720, 300)
         #expect(try await rig.waits(for: { rig.model.state == .idle }))
         #expect(rig.panel.ignoresMouseEvents)
+    }
+
+    @Test @MainActor func restingOnThePlaybackButtonsNeverOpens() async throws {
+        let rig = Rig(dwell: 0.2)
+        rig.model.receiveMediaSnapshot(MediaSnapshot(
+            title: "Titel", artist: "Kanal", source: "Safari", duration: 100, elapsed: 1, isPlaying: true,
+            artworkData: nil, artworkIdentifier: "x", capabilities: [.playPause, .next]
+        ))
+        #expect(rig.model.idleControlsWidth > 60)
+        for x in [870.0, 850, 815, 866] {
+            rig.move(x, 890)
+            try await Task.sleep(for: .milliseconds(350))
+            #expect(!rig.isOpen, "\(x)")
+        }
+        // Moving further in, onto the title, opens as usual.
+        rig.move(700, 890)
+        #expect(try await rig.waits(for: { rig.isOpen }))
     }
 
     @Test @MainActor func brushingPastDoesNotOpen() async throws {

@@ -9,6 +9,7 @@ final class OverlayCoordinator {
     private let panel = NotchPanel()
     private let model: AppModel
     private let tracker: PointerTracker
+    private let spacer = MenuBarSpacer()
     private var cancellables: Set<AnyCancellable> = []
     private var keyMonitor: Any?
     private var profile: DisplayProfile?
@@ -23,6 +24,7 @@ final class OverlayCoordinator {
 
         tracker.region = { [weak self] in self?.pointerRegion }
         tracker.insideChanged = { [weak model] inside in model?.send(.hoverChanged(inside)) }
+        tracker.controlsChanged = { [weak model] on in model?.setPointerOnControls(on) }
         tracker.fileDragChanged = { [weak model] near in model?.send(.dragChanged(near)) }
         tracker.pressChanged = { [weak model] pressing in model?.send(.interactionChanged(pressing)) }
         tracker.clickedOutside = { [weak self] in
@@ -71,6 +73,22 @@ final class OverlayCoordinator {
         panel.orderFrontRegardless()
         tracker.start()
         tracker.synchronize()
+        spacer.island = { [weak self] in self?.idleIslandExtent }
+        spacer.start()
+    }
+
+    func stop() {
+        tracker.stop()
+        spacer.stop()
+    }
+
+    /// The closed island including its growth under the pointer.
+    private var idleIslandExtent: (screen: NSScreen, extent: ClosedRange<CGFloat>)? {
+        guard let profile, model.settings.menuBarAvoidsIsland, !profile.hasPhysicalNotch,
+              model.settings.displaySettings.artificialNotchVisible, model.currentNotchSize.height > 5 else { return nil }
+        let halfWidth = (model.currentNotchSize.width + NotchGeometry.hoverGrowth.width) / 2 + 2
+        let center = profile.screen.frame.midX
+        return (profile.screen, (center - halfWidth)...(center + halfWidth))
     }
 
     private var pointerRegion: PointerRegion? {
@@ -80,7 +98,8 @@ final class OverlayCoordinator {
             topCenter: CGPoint(x: profile.screen.frame.midX, y: profile.screen.frame.maxY),
             size: model.geometry.size,
             shoulderWidth: settings.artificialShape == .notch || profile.hasPhysicalNotch ? settings.shoulderWidth : 0,
-            minimumHeight: model.geometry.size.height < settings.activationHeight ? settings.activationHeight : 0
+            minimumHeight: model.geometry.size.height < settings.activationHeight ? settings.activationHeight : 0,
+            controlsWidth: model.idleControlsWidth
         )
     }
 
@@ -108,6 +127,8 @@ final class OverlayCoordinator {
             width: size.width, height: size.height
         )
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        // Dragging the width slider must not move the menu bar at every step.
+        spacer.update(after: 0.6)
         tracker.synchronize()
     }
 

@@ -92,6 +92,8 @@ final class AppSettingsStore: ObservableObject {
     @Published var audio: AudioSettings { didSet { save() } }
     @Published var weather: WeatherSettings { didSet { save() } }
     @Published var showsClipboardFeedback: Bool { didSet { save() } }
+    /// Moves menu-bar items out from behind the artificial island.
+    @Published var menuBarAvoidsIsland: Bool { didSet { save() } }
     @Published private var storedDisplaySettings: DisplaySettings
     var displaySettings: DisplaySettings {
         get { storedDisplaySettings }
@@ -133,6 +135,7 @@ final class AppSettingsStore: ObservableObject {
         var audio: AudioSettings?
         var weather: WeatherSettings?
         var showsClipboardFeedback: Bool?
+        var menuBarAvoidsIsland: Bool?
         var displaySettingsByID: [String: DisplaySettings] = [:]
     }
 
@@ -165,6 +168,7 @@ final class AppSettingsStore: ObservableObject {
         audio = payload.audio ?? AudioSettings()
         weather = payload.weather ?? WeatherSettings()
         showsClipboardFeedback = payload.showsClipboardFeedback ?? false
+        menuBarAvoidsIsland = payload.menuBarAvoidsIsland ?? true
         var migratedDisplaySettings = payload.displaySettingsByID
         if let storedPayload, Self.storedSchemaVersion(storedPayload) < 12 {
             // Version 12 replaced the look and the opening behaviour. Choices such
@@ -237,7 +241,7 @@ final class AppSettingsStore: ObservableObject {
         globalShortcut = .controlOptionN; shelfRetention = .session; autoCollectScreenshots = true; clipboardHistoryEnabled = false
         mirrorTimersInMenuBar = false; hasCompletedOnboarding = false
         preferredModule = .media
-        modules = FeatureModuleConfiguration.defaults; agenda = AgendaSettings(); screenshots = ScreenshotSettings(); audio = AudioSettings(); weather = WeatherSettings(); showsClipboardFeedback = false
+        modules = FeatureModuleConfiguration.defaults; agenda = AgendaSettings(); screenshots = ScreenshotSettings(); audio = AudioSettings(); weather = WeatherSettings(); showsClipboardFeedback = false; menuBarAvoidsIsland = true
         displaySettingsByID.removeAll(); displaySettings = DisplaySettings()
         save()
     }
@@ -266,6 +270,7 @@ final class AppSettingsStore: ObservableObject {
             audio: audio,
             weather: weather,
             showsClipboardFeedback: showsClipboardFeedback,
+            menuBarAvoidsIsland: menuBarAvoidsIsland,
             displaySettingsByID: displaySettingsByID
         )
         defaults.set(try? JSONEncoder().encode(payload), forKey: key)
