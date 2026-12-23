@@ -1,15 +1,17 @@
 # nooksi
 
-Native macOS notch control center with four modules: Media, Shelf, Capture, and Agenda. Timers and system audio remain directly accessible through Live Activities and audio controls.
+Native macOS island for Macs with and without a camera housing. At rest it is as tall as the menu bar and shows what is playing, the next event, or the time and weather. Touching it reveals play/pause, staying on it opens media, shelf, capture, and agenda.
 
 ## Premium features
 
 - Priority-based Live Activity carousel with persistent, pausable timers and a local ten-item history
 - Optional timer countdown in the macOS menu bar
-- Spotify, Apple Music, and browser media controls across sites such as YouTube, Suno, and TikTok, with manual source selection
+- Media controls for whatever macOS reports as now playing, in any browser or player, without browser settings
+- System volume by slider or by scrolling over the island
+- Optional weather for the approximate location
 - Opt-in clipboard history for text, images, and files with sensitive-content filtering and a 25-item limit
 - File shelf with Quick Look, sharing, copy/path actions, Finder reveal, and safe ZIP export
-- A single black, warm-white and signal-red Signature design, rounded Doto pixel typography, and per-display size profiles
+- Black design with accents in the colour of the current cover, SF Pro typography, and per-display size profiles
 - Read-only macOS calendar integration with Today / Week / Month views, calendar filters, meeting links, and brief reminders 5 / 10 / 15 / 30 minutes before events
 - First-run permission onboarding, German and English localization, keyboard navigation, and accessibility fallbacks
 
@@ -29,7 +31,7 @@ Run the installer once from Terminal:
 ./scripts/install.sh
 ```
 
-It creates a locally signed development build, installs it as `/Applications/nooksi.app`, and launches it. After that, start **nooksi** through Spotlight or Finder instead of Xcode. The app can enable **Start at Login** in its General settings.
+It makes a release build with `scripts/build-app.sh` (the Command Line Tools are enough), quits a running nooksi, installs the new version as `/Applications/nooksi.app`, and launches it. The previous version is kept as one archive in `~/Library/Application Support/Nooksi/Backup`. The build is signed with a development certificate if the keychain has one. Without one it is signed ad hoc, and macOS may ask for permissions again after each update. After that, start **nooksi** through Spotlight or Finder instead of Xcode. The app can enable **Start at Login** in its General settings.
 
 macOS privacy permissions are attached to an app's identity and installation path. nooksi uses the dedicated bundle identifier `com.chrisdemir.Nooksi`, so it appears separately from legacy apps and builds. Grant Screen Recording to the installed **nooksi** entry, then restart nooksi. A legacy entry can be removed independently without affecting nooksi.
 
@@ -72,8 +74,8 @@ Generate the signed Sparkle appcast afterward with `SPARKLE_BIN_PATH=/path/to/Sp
 
 Agenda requests Calendar access only when opened or explicitly connected during onboarding. macOS calls this permission “Full Access”; nooksi only reads events and never creates or edits them. Accounts must be configured in macOS. Event titles and meeting links stay in memory and never enter the activity history, timer storage, or logs. Reminder deduplication stores only a SHA-256 event fingerprint and its start time, with entries expiring after a day. Meeting links are opened only when clicked; supported HTTPS destinations are Google Meet, Zoom, Microsoft Teams and Webex. “Open Calendar” opens Calendar.app without Apple Events.
 
-Doto is bundled locally with the SIL Open Font License in `Nooksi/Resources/Fonts/OFL.txt`; no font service is contacted at runtime. App-owned typography uses the font with roundness 100. Missing glyphs and system-owned controls use native font fallback. All former clock settings migrate to Agenda while preserving activation and order; obsolete visual presets and unused module controls are removed.
+Weather is requested from Open-Meteo every 30 minutes. Only the location rounded to one decimal place (about 10 km) is transmitted. It can be switched off, and without location permission it stays hidden.
 
-All personal state stays local. Clipboard history is disabled until the user opts in; concealed, transient, and known password-manager pasteboard types are ignored. File shelf entries reference their original URLs and never move or delete source files. Global media support uses a dynamically loaded private MediaRemote bridge with Apple Music and Spotify AppleScript fallbacks; macOS updates can require bridge maintenance. Brightness reading is likewise confined to an optional compatibility bridge because macOS has no public observer that exposes the current value. Both bridges fail closed without crashing. Screenshots use the system `screencapture` utility together with the public Screen Recording permission APIs.
+All other personal state stays local. Clipboard history is disabled until the user opts in; concealed, transient, and known password-manager pasteboard types are ignored. File shelf entries reference their original URLs and never move or delete source files. Global media support uses a small helper (`MediaBridge/`) that runs inside the system `perl`, because macOS no longer lets ordinary apps read the private MediaRemote framework. macOS updates can break it; nooksi then falls back to AppleScript for browsers, Apple Music and Spotify. Brightness reading is likewise confined to an optional compatibility bridge because macOS has no public observer that exposes the current value. Both fail closed without crashing. Screenshots use the system `screencapture` utility together with the public Screen Recording permission APIs.
 
 Implementation details, API boundaries, and the release test matrix are documented in [docs/PRODUCTION_NOTES.md](docs/PRODUCTION_NOTES.md).

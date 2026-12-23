@@ -10,6 +10,8 @@ final class PointerTracker {
     var fileDragChanged: ((Bool) -> Void)?
     var pressChanged: ((Bool) -> Void)?
     var clickedOutside: (() -> Void)?
+    /// Replaced in tests, which must not move the real pointer.
+    var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
 
     private(set) var isInside = false
     private var isDragNear = false
@@ -81,7 +83,7 @@ final class PointerTracker {
             endFileDrag()
         }
         guard let region = region?() else { return }
-        let location = NSEvent.mouseLocation
+        let location = pointerLocation()
         if isFileDragActive {
             let near = region.contains(location, wasInside: isDragNear, isDragging: true)
             if near != isDragNear {

@@ -5,8 +5,11 @@
 - `NotchStateReducer` bleibt die einzige Quelle für Overlay-Sichtbarkeit, Drag-Lock, Pin und Schließen.
 - `ActivityCenter` besitzt parallele Aktivitäten, Priorisierung, manuelle Auswahl, Timer-Persistenz und den lokalen Verlauf. Kritische Ereignisse dürfen eine manuelle Kartenauswahl übernehmen; normale Ereignisse nicht.
 - `ClipboardStore` beobachtet das Pasteboard nur nach Opt-in, filtert vertrauliche Typen, dedupliziert lokal und begrenzt den Verlauf auf 25 Einträge.
-- `OverlayCoordinator` besitzt das transparente All-Spaces-Panel, Displaywahl und unterbrechbare Frame-Übergänge.
-- `NotchShape` ist die gemeinsame animierbare Bézier-Form für Idle, Glance, Compact und Expanded.
+- `OverlayCoordinator` besitzt das transparente All-Spaces-Panel in fester Größe und die Displaywahl. Das Fenster wird nie animiert, nur die Form darin.
+- `PointerTracker` entscheidet als einzige Stelle, ob der Zeiger auf der Insel ist, und lässt Klicks daneben zu den Apps darunter durch.
+- `SystemMediaBridge` liest über den Helfer aus `MediaBridge/` die systemweite Wiedergabe und steuert sie.
+- `WeatherService` lädt das Wetter von Open-Meteo mit auf eine Nachkommastelle gerundetem Standort.
+- `NotchShape` ist die gemeinsame animierbare Bézier-Form für Idle, Glance und Expanded.
 - `AppSettingsStore` speichert ein versioniertes typisiertes Payload pro Mac und Geometrie zusätzlich pro Display. Alte Payloads werden mit sicheren Standardwerten ergänzt.
 - `ScreenshotCaptureService`, `SystemActivityMonitor`, `MediaProviderHub` und `ShelfStore` bleiben von der SwiftUI-Oberfläche getrennt.
 - `UpdateController` startet Sparkle nur, wenn Release-Buildsettings eine HTTPS-Feed-URL und einen EdDSA-Public-Key enthalten.
@@ -16,7 +19,7 @@
 - Dateiablage, File Promises, Quick Look, Share Sheet, Core Audio, IOKit-Akkuinformationen, Screen-Recording-Berechtigung und Login-Start verwenden öffentliche macOS-APIs.
 - ActivityKit kann Live Activities von iPhone/iPad in der Mac-Menüleiste darstellen, erlaubt nativen macOS-Apps im aktuellen SDK aber nicht, eigene `Activity`-Instanzen zu starten. Timer werden deshalb über ein dynamisches natives `MenuBarExtra` gespiegelt.
 - Interaktive Bereichs- und Fensteraufnahmen werden durch das mit macOS gelieferte `/usr/sbin/screencapture` ausgeführt. Apple stellt für einzelne interaktive Standbilder keine gleichwertige öffentliche Picker-API bereit. Der Aufruf ist in `ScreenshotCaptureService` isoliert und kann später durch ScreenCaptureKit ersetzt werden.
-- Globale Browser-/Fremdmedien verwenden weiterhin die bereits vorhandene, dynamisch geladene MediaRemote-Kompatibilitätsbridge. Music und Spotify besitzen öffentliche Apple-Event-Fallbacks.
+- Globale Medien laufen über das private MediaRemote-Framework. Normale Apps dürfen es seit macOS 15.4 nicht mehr lesen, deshalb lädt `/usr/bin/perl` den Helfer. Ein macOS-Update kann das brechen. Music und Spotify besitzen öffentliche Apple-Event-Fallbacks.
 - Der aktuelle Helligkeitswert ist nicht über eine öffentliche macOS-API verfügbar. Der dynamische DisplayServices-Zugriff ist vollständig in `BrightnessCompatibilityBridge` isoliert und fällt auf einen neutralen Wert zurück.
 - Tastaturbeleuchtungswert, Akkus verbundener Geräte sowie Kamera-/Mikrofonnutzung werden nicht behauptet, wenn sie nicht zuverlässig über öffentliche APIs vorliegen. Entsprechende Events bleiben aus.
 
@@ -26,7 +29,7 @@
 
 - Idle liegt vollständig in der Hardware-Aussparung; kein zusätzlicher schwarzer Streifen.
 - Hover, Klick, Shortcut und schneller Richtungswechsel ohne 90°-Schulter oder Form-Sprung.
-- Medien: Play/Pause mit einem Klick, Zurück/Weiter, Cover/Titel, Compact-Datei-Icon.
+- Medien: Play/Pause mit einem Klick, Zurück/Weiter, Cover/Titel.
 - Finder-Dateien und schwebende Screenshot-Miniatur hineinziehen; während des Drags App wechseln und die Zone verlassen.
 - Dateien wieder herausziehen; die Notch darf weder umbauen noch hängen bleiben.
 - Bereich-, Fenster- und Display-Screenshot testen; Notch darf nicht im Bild erscheinen.
@@ -35,14 +38,13 @@
 ### Mac/Display ohne Notch
 
 - Notch-, Insel- und Pill-Form testen.
-- Schulterbreite/-tiefe, Radius, Compact-/Expanded-Maße und drei Presets in der Live-Vorschau prüfen.
+- Schulterbreite/-tiefe, Radius, Maße und Presets in der Live-Vorschau prüfen.
 - Mehrere Displays: automatisch, Hauptdisplay, intern, Mauszeiger und „aktives Display“.
-- Uhr in Compact und Expanded mit 12/24 Stunden, Sekunden und Datum testen.
 
 ### Künstliche Notch mit 0 Pixel
 
 - Ruhehöhe auf 0 setzen: keine sichtbare Fläche, Aktivierungs- und Drop-Zone bleiben erreichbar.
-- Datei aus Finder direkt auf die geschlossene Zone ziehen; Compact-Drop erscheint sofort und Expanded nach etwa 400 ms.
+- Datei aus Finder direkt auf die geschlossene Zone ziehen; die Ablage öffnet einmal in ihrer endgültigen Größe.
 - Abbruch stellt Media/Idle wieder her; erfolgreicher Drop bestätigt und kehrt zu Media/Idle zurück.
 
 ### Bedienung und Stabilität
@@ -53,5 +55,5 @@
 - Einstellungen und Modulreihenfolge ändern, App neu starten und auf einem zweiten Mac getrennte Werte prüfen.
 - Timer starten, pausieren, App beenden/öffnen und Sleep/Wake testen; kritisches Timer-Ende muss die vorderste Aktivität werden.
 - Clipboard-Opt-in, Deduplizierung, Pinning, 25er-Limit und Passwortmanager-/Concealed-Pasteboard testen.
-- Signature mit Doto (ROND=100), Reduce Transparency, Increase Contrast und Reduce Motion prüfen.
+- Reduce Transparency, Increase Contrast und Reduce Motion prüfen.
 - Acht Stunden Idle: CPU durchschnittlich unter 1 %, kein stetiges Speicherwachstum, keine dauerhaft laufende Animation.

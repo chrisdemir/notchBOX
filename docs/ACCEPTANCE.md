@@ -20,7 +20,7 @@ Run this matrix after installing Xcode 26 and selecting a personal signing team.
 - Enable the menu-bar timer mirror and verify that it performs no periodic updates when disabled or when no timer exists.
 - Verify file context actions and ZIP export; no action may alter, move, overwrite, or delete the source.
 - Test Apple Music and Spotify plus browser media from YouTube, Suno, TikTok, and another HTML5 audio/video site in Safari, Chrome, Brave, Edge, Firefox, and Arc where installed. Allow the one-time browser Automation prompt. Verify title, channel/artist, browser source, artwork, play/pause, seek, and playlist navigation when the browser exposes those commands. Safari and Chromium browsers additionally provide tab title/source fallback when MediaRemote metadata is unavailable. Disconnect the MediaRemote bridge in a debug build and verify Music/Spotify fallback behavior.
-  For direct browser pause, seek, artwork metadata, and per-media volume, enable “Allow JavaScript from Apple Events” in the browser's Developer menu. Without it, nooksi intentionally falls back to system media commands and MediaRemote metadata.
+  No browser setting is needed. “Allow JavaScript from Apple Events” only matters for the AppleScript fallback when the media helper is unavailable.
 - Change volume, mute, and brightness. Native macOS HUD and nooksi glance should both appear.
 - Repeat at 60 Hz and 120 Hz, all available display scaling modes, and with Reduce Motion enabled.
 - Restart each Mac and verify its display-specific geometry is retained without overwriting the other Mac.
@@ -33,5 +33,5 @@ Profile an eight-hour idle run with Instruments. Acceptance requires average CPU
 
 - Passed: 77 Swift tests, including settings migration, calendar date boundaries/DST, meeting URL validation, calendar-data persistence exclusion, reminder deduplication, interaction protection, permission revocation, and reader failures.
 - Passed: full Debug Xcode test run using a temporary DerivedData directory. Building test bundles inside iCloud Drive can fail signing due to Finder metadata.
-- Rendered: Today/Week/Month at 420 and 680 pt, permission/empty states, bundled Doto and Unicode fallback. Narrow Agenda navigation wraps; content scrolls.
+- Rendered: Today/Week/Month at 420 and 680 pt, permission/empty states. Narrow Agenda navigation wraps; content scrolls.
 - Still requires hands-on acceptance: real EventKit permission and synced iCloud/Google/Exchange accounts, automatic hint delivery through sleep/wake, VoiceOver and keyboard-only navigation, physical/external display combinations, and the sustained CPU/memory profile above. Fixture tests and short process samples do not replace these checks.

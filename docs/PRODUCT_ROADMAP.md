@@ -3,14 +3,14 @@
 ## Product baseline — now
 
 - Responsive overlay with media and shelf navigation
-- Signature black/white/red design with fully rounded Doto typography
+- Black design with cover-coloured accents and SF Pro typography
 - Priority-based Live Activity center with timers, local history, and optional menu-bar countdown
 - Opt-in private clipboard history and expanded non-destructive shelf actions
 - First-run permission onboarding and explicit unavailable/loading states
 - Asynchronous browser discovery that never blocks hover animation
 - Background media-tab discovery across browser windows
 - Cached tab targeting for play/pause, seek, volume, navigation, and metadata
-- MediaRemote plus Apple Events compatibility fallbacks
+- MediaRemote through a perl-hosted helper, with Apple Events fallbacks
 
 ## 1. Native browser bridge — no extensions
 
