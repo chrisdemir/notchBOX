@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import CryptoKit
 
@@ -37,7 +38,23 @@ struct AgendaCalendar: Identifiable, Equatable, Sendable {
     var color: [Double]
 }
 
+/// The day the calendar shows.
+@MainActor
+final class AgendaDay: ObservableObject {
+    @Published var date = Date()
+}
+
 enum AgendaLogic {
+    static func weeks(ofMonthContaining date: Date, calendar: Calendar = .current) -> Int {
+        calendar.range(of: .weekOfMonth, in: .month, for: date)?.count ?? 6
+    }
+
+    /// The next events of the coming week, all-day ones excluded.
+    static func upcoming(_ events: [CalendarEventSnapshot], now: Date, limit: Int) -> [CalendarEventSnapshot] {
+        Array(events.filter { !$0.isAllDay && $0.end > now && $0.start.timeIntervalSince(now) < 7 * 86_400 }
+            .sorted { $0.start < $1.start }.prefix(limit))
+    }
+
     static func days(containing date: Date, range: AgendaRange, calendar: Calendar = .current) -> [Date] {
         let unit: Calendar.Component = range == .month ? .month : range == .week ? .weekOfYear : .day
         guard let interval = calendar.dateInterval(of: unit, for: date) else { return [] }

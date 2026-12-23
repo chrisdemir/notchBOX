@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isOverlayHiddenForCapture = false
     @Published private(set) var isFileDragActive = false
     @Published private(set) var isPinned = false
+    /// Second page of the shelf.
+    @Published var showsClipboard = false
     @Published private(set) var globalHotKeyStatus = GlobalHotKeyStatus.checking
 
     var onOnboardingRequested: (() -> Void)?
@@ -41,6 +43,7 @@ final class AppModel: ObservableObject {
     let activities: ActivityCenter
     let calendar: CalendarService
     let weather: WeatherService
+    let agendaDay = AgendaDay()
     let mediaHub = MediaProviderHub()
     let systemMonitor = SystemActivityMonitor()
     let screenshotMonitor = ScreenshotMonitor()
@@ -64,12 +67,12 @@ final class AppModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private let logger = Logger(subsystem: "com.chrisdemir.Nooksi", category: "State")
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, calendar: CalendarService? = nil, clipboard: ClipboardStore? = nil) {
         settings = AppSettingsStore(defaults: defaults)
         shelf = ShelfStore(defaults: defaults)
-        clipboard = ClipboardStore(defaults: defaults)
+        self.clipboard = clipboard ?? ClipboardStore(defaults: defaults)
         activities = ActivityCenter(defaults: defaults)
-        calendar = CalendarService(defaults: defaults)
+        self.calendar = calendar ?? CalendarService(defaults: defaults)
         weather = WeatherService(defaults: defaults)
     }
 
@@ -81,8 +84,25 @@ final class AppModel: ObservableObject {
             hasPhysicalNotch: currentDisplayHasPhysicalNotch,
             notchSize: currentNotchSize,
             settings: settings.displaySettings,
-            shelfItemCount: shelf.items.count,
+            shelfRows: shelfRows,
+            agendaHeight: agendaHeight,
             screenSize: currentScreenSize
+        )
+    }
+
+    private var shelfRows: Int {
+        let (count, columns) = showsClipboard && !isFileDragActive
+            ? (clipboard.entries.count, IslandLayout.clipboardColumns) : (shelf.items.count, IslandLayout.shelfColumns)
+        return (count + columns - 1) / columns
+    }
+
+    private var agendaHeight: CGFloat {
+        guard state == .expanded(.agenda) else { return AgendaLayout.maximumHeight }
+        guard calendar.access == .available, !calendar.loadFailed else { return AgendaLayout.messageHeight }
+        return AgendaLayout.height(
+            isMonth: settings.agenda.range == .month,
+            eventCount: AgendaLogic.events(calendar.events, on: agendaDay.date).count,
+            weeks: AgendaLogic.weeks(ofMonthContaining: agendaDay.date)
         )
     }
 
@@ -106,6 +126,14 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.weather.requestAccess() }
         }.store(in: &cancellables)
         // The island height depends on the number of shelf items.
+        for change in [agendaDay.objectWillChange.eraseToAnyPublisher(), calendar.objectWillChange.eraseToAnyPublisher()] {
+            change.sink { [weak self] _ in
+                if self?.state == .expanded(.agenda) { self?.objectWillChange.send() }
+            }.store(in: &cancellables)
+        }
+        clipboard.$entries.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            if self?.showsClipboard == true { self?.objectWillChange.send() }
+        }.store(in: &cancellables)
         shelf.$items.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         calendar.onReminder = { [weak self] event in
             guard let self, self.reducer.canCloseAutomatically,

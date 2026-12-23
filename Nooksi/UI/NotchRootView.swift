@@ -34,11 +34,21 @@ struct NotchRootView: View {
             Color.black
                 .contentShape(Rectangle())
                 .onTapGesture(perform: surfaceTapped)
-            coverGlow
+            livingCover
             content
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            MediaHeroView(model: model, artwork: artwork, size: geometry.size)
         }
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+        // A hint of light along the lower edge; the upper one stays dark.
+        .overlay {
+            shape.stroke(
+                LinearGradient(colors: [.clear, .white.opacity(0.05), .white.opacity(0.20)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 1.6
+            )
+            .opacity(isIdle ? 0 : 1)
+            .allowsHitTesting(false)
+        }
         .clipShape(shape)
         .overlay {
             if contrast == .increased, !isIdle { shape.stroke(Color.white.opacity(0.55), lineWidth: 1) }
@@ -101,14 +111,15 @@ struct NotchRootView: View {
         )
     }
 
-    /// A soft trace of the cover colour, never strong enough to affect legibility.
-    private var coverGlow: some View {
-        RadialGradient(
-            colors: [artwork.palette.color.opacity(display.coverGlow), .clear],
-            center: UnitPoint(x: 0.16, y: 0.55), startRadius: 0, endRadius: 330
-        )
-        .opacity(model.state == .expanded(.media) && artwork.image != nil && !reduceTransparency && contrast != .increased ? 1 : 0)
-        .allowsHitTesting(false)
+    /// The colours of the cover, strongest while its player is open.
+    @ViewBuilder private var livingCover: some View {
+        if let backdrop = artwork.backdrop, !reduceTransparency, contrast != .increased, !isIdle, !model.media.title.isEmpty,
+           case .expanded(let module) = model.state {
+            LivingCoverBackground(backdrop: backdrop, isMoving: model.media.isPlaying && module == .media && !reduceMotion)
+                .opacity(module == .media ? 1 : 0.38)
+                .id(artwork.revision)
+                .transition(.opacity)
+        }
     }
 
     private func surfaceTapped() {
@@ -131,8 +142,8 @@ extension NotchModule {
         switch self {
         case .media: String(localized: "Übersicht")
         case .shelf: String(localized: "Ablage")
-        case .screenshots: String(localized: "Capture")
-        case .agenda: String(localized: "Agenda")
+        case .screenshots: String(localized: "Screenshot")
+        case .agenda: String(localized: "Kalender")
         }
     }
 
@@ -153,9 +164,9 @@ struct ExpandedIslandView: View {
     let artwork: ResolvedArtwork
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: IslandLayout.navigationSpacing) {
             IslandNavigationBar(model: model, selected: module)
-                .frame(height: 28)
+                .frame(height: IslandLayout.navigationHeight)
             ZStack {
                 switch module {
                 case .media: MediaView(model: model, artwork: artwork)
@@ -168,15 +179,18 @@ struct ExpandedIslandView: View {
             .id(module)
             .transition(.opacity)
         }
-        .padding(.top, 6)
-        .padding(.bottom, 14)
-        .padding(.horizontal, CGFloat(model.settings.displaySettings.shoulderWidth) + 18)
+        .padding(.top, IslandLayout.top)
+        .padding(.bottom, IslandLayout.bottom)
+        .padding(.horizontal, IslandLayout.horizontalPadding(shoulderWidth: model.settings.displaySettings.shoulderWidth))
     }
 }
 
+/// A small labelled switch for the pages; everything rare is in the menu.
 struct IslandNavigationBar: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var activities: ActivityCenter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var namespace
     @State private var showsActivities = false
     let selected: NotchModule
 
@@ -186,42 +200,66 @@ struct IslandNavigationBar: View {
         _activities = ObservedObject(wrappedValue: model.activities)
     }
 
+    /// Screenshots are taken from the menu; their page only shows up while open.
+    private var pages: [NotchModule] {
+        model.navigationModules.filter { $0 != .screenshots || selected == .screenshots }
+    }
+
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(model.navigationModules, id: \.self) { module in
-                Button { model.send(.selectModule(module)) } label: {
-                    Image(systemName: module.symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .quietSymbol(isActive: module == selected)
-                        .overlay(alignment: .topTrailing) {
-                            if module == .shelf, !model.shelf.items.isEmpty {
-                                Circle().fill(PremiumDesignTokens.interactive).frame(width: 5, height: 5).offset(x: 5, y: -2)
-                            }
-                        }
-                }
-                .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
-                .help(module.title)
-                .accessibilityLabel(module.title)
-                .accessibilityAddTraits(module == selected ? .isSelected : [])
+        HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                ForEach(pages, id: \.self) { page in tab(page) }
             }
+            .animation(reduceMotion ? nil : NooksiMotion.container, value: selected)
             Spacer(minLength: model.currentDisplayHasPhysicalNotch ? model.currentNotchSize.width : 8)
             if let timer = runningTimer { timerButton(timer) }
-            if model.settings.pinEnabled {
+            if model.isPinned {
                 Button { model.send(.pinToggled) } label: {
-                    Image(systemName: model.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 12, weight: .semibold))
-                        .quietSymbol(isActive: model.isPinned)
+                    Image(systemName: "pin.fill").font(.system(size: 12, weight: .semibold)).quietSymbol(isActive: true)
                 }
                 .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
-                .help(model.isPinned ? "Nicht mehr anheften" : "Offen halten")
-                .accessibilityLabel(model.isPinned ? "Nicht mehr anheften" : "Offen halten")
+                .help("Nicht mehr anheften")
+                .accessibilityLabel("Nicht mehr anheften")
             }
             moreMenu
         }
-        .padding(.horizontal, -6)
+        .padding(.leading, -10)
+        .padding(.trailing, -6)
         .popover(isPresented: $showsActivities, arrowEdge: .bottom) { ActivityCenterPopover(model: model) }
         .onChange(of: showsActivities) { _, shown in model.send(.auxiliarySurfaceChanged(shown)) }
         .onDisappear { if showsActivities { model.send(.auxiliarySurfaceChanged(false)) } }
+    }
+
+    private func tab(_ page: NotchModule) -> some View {
+        Button { model.send(.selectModule(page)) } label: {
+            HStack(spacing: 5) {
+                // Beside a camera housing there is only room for symbols.
+                if model.currentDisplayHasPhysicalNotch { Image(systemName: page.symbol) }
+                else { Text(page.title) }
+                if page == .shelf, !model.shelf.items.isEmpty {
+                    Text("\(model.shelf.items.count)")
+                        .font(NooksiTypography.font(size: 11, weight: .bold).monospacedDigit())
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 17, minHeight: 15)
+                        .background(Color.white.opacity(0.18), in: Capsule())
+                }
+            }
+            .font(NooksiTypography.font(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .opacity(page == selected ? 1 : 0.58)
+            .padding(.horizontal, 10)
+            .frame(height: IslandLayout.navigationHeight)
+            .background {
+                if page == selected {
+                    Capsule().fill(Color.white.opacity(0.15)).matchedGeometryEffect(id: "page", in: namespace)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PremiumPressButtonStyle())
+        .help(page.title)
+        .accessibilityLabel(page.title)
+        .accessibilityAddTraits(page == selected ? .isSelected : [])
     }
 
     private var runningTimer: ActivityDescriptor? {
@@ -241,6 +279,19 @@ struct IslandNavigationBar: View {
 
     private var moreMenu: some View {
         Menu {
+            if model.navigationModules.contains(.screenshots) {
+                Menu("Screenshot") {
+                    Button("Bereich") { model.captureScreenshot(.area) }
+                    Button("Fenster") { model.captureScreenshot(.window) }
+                    Button("Bildschirm") { model.captureScreenshot(.display) }
+                    Divider()
+                    Button("Letzte Aufnahme zeigen") { model.send(.selectModule(.screenshots)) }
+                }
+            }
+            if model.settings.pinEnabled {
+                Button(model.isPinned ? "Nicht mehr anheften" : "Offen halten") { model.send(.pinToggled) }
+            }
+            Divider()
             Menu("Timer starten") {
                 ForEach([5, 15, 25, 45], id: \.self) { minutes in
                     Button("\(minutes) Minuten") { model.startTimer(minutes: Double(minutes)) }

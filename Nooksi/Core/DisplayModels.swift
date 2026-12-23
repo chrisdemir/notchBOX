@@ -84,7 +84,7 @@ struct DisplaySettings: Codable, Equatable {
     var shadowStrength: Double = 0.34
     var animationSpeed: Double = 1
     var springIntensity: Double = 0.08
-    var expandedWidth: Double = 600
+    var expandedWidth: Double = 640
     var expandedHeight: Double = 222
     var materialStrength: Double = 0.08
     var gradientStrength: Double = 0.045
@@ -115,7 +115,7 @@ struct DisplaySettings: Codable, Equatable {
         shadowStrength = try values.decodeIfPresent(Double.self, forKey: .shadowStrength) ?? 0.34
         animationSpeed = try values.decodeIfPresent(Double.self, forKey: .animationSpeed) ?? 1
         springIntensity = try values.decodeIfPresent(Double.self, forKey: .springIntensity) ?? 0.08
-        expandedWidth = try values.decodeIfPresent(Double.self, forKey: .expandedWidth) ?? 600
+        expandedWidth = try values.decodeIfPresent(Double.self, forKey: .expandedWidth) ?? 640
         expandedHeight = try values.decodeIfPresent(Double.self, forKey: .expandedHeight) ?? 222
         materialStrength = try values.decodeIfPresent(Double.self, forKey: .materialStrength) ?? 0.08
         gradientStrength = try values.decodeIfPresent(Double.self, forKey: .gradientStrength) ?? 0.045
@@ -181,6 +181,46 @@ struct DisplayProfile: Identifiable, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id && lhs.hasPhysicalNotch == rhs.hasPhysicalNotch }
 }
 
+/// Fixed measures of the open island, in steps of four points.
+enum IslandLayout {
+    static let top: CGFloat = 8
+    static let navigationHeight: CGFloat = 26
+    static let navigationSpacing: CGFloat = 10
+    static let bottom: CGFloat = 16
+    /// Where the content below the navigation starts.
+    static let contentTop = top + navigationHeight + navigationSpacing
+    static let todayWidth: CGFloat = 188
+    static let columnSpacing: CGFloat = 20
+    static let shelfColumns = 5
+    static let clipboardColumns = 4
+
+    static func horizontalPadding(shoulderWidth: Double) -> CGFloat { CGFloat(shoulderWidth) + 16 }
+
+    /// Playback time and buttons keep their size; the cover takes the rest.
+    static func coverHeight(islandHeight: CGFloat) -> CGFloat {
+        min(max(islandHeight - contentTop - bottom - 84, 56), 150)
+    }
+}
+
+/// The calendar is exactly as tall as what it shows.
+enum AgendaLayout {
+    static let headerHeight: CGFloat = 26
+    static let weekHeight: CGFloat = 44
+    static let rowHeight: CGFloat = 42
+    static let rowSpacing: CGFloat = 4
+    static let spacing: CGFloat = 8
+    static let monthRowHeight: CGFloat = 26
+    static let maximumHeight: CGFloat = 320
+    static let messageHeight: CGFloat = 160
+
+    static func height(isMonth: Bool, eventCount: Int, weeks: Int) -> CGFloat {
+        let base = IslandLayout.contentTop + headerHeight + spacing + IslandLayout.bottom
+        if isMonth { return min(base + 16 + CGFloat(weeks) * monthRowHeight, maximumHeight) }
+        let rows = eventCount == 0 ? 28 : CGFloat(eventCount) * rowHeight + CGFloat(eventCount - 1) * rowSpacing
+        return min(base + weekHeight + spacing + rows, maximumHeight)
+    }
+}
+
 /// Sizes of the visible island for every state. The panel around it never
 /// resizes, so these values are only used for drawing and hit testing.
 struct NotchGeometry: Equatable {
@@ -201,7 +241,8 @@ struct NotchGeometry: Equatable {
         hasPhysicalNotch: Bool,
         notchSize: CGSize,
         settings: DisplaySettings,
-        shelfItemCount: Int = 0,
+        shelfRows: Int = 0,
+        agendaHeight: CGFloat = AgendaLayout.maximumHeight,
         screenSize: CGSize = .init(width: 10_000, height: 10_000)
     ) -> Self {
         let requested: CGSize
@@ -219,13 +260,13 @@ struct NotchGeometry: Equatable {
             let scale = CGFloat(settings.expandedScale)
             let height: CGFloat = switch module {
             case .media: CGFloat(settings.expandedHeight)
-            case .shelf: shelfItemCount > 6 ? 300 : 214
+            case .shelf: shelfRows > 1 ? 316 : 212
             case .screenshots: 214
-            case .agenda: 380
+            case .agenda: agendaHeight
             }
             requested = .init(
                 width: max(460, max(hasPhysicalNotch ? notchSize.width + 280 : 0, CGFloat(settings.expandedWidth) * scale)),
-                height: max(196, height * scale)
+                height: max(150, module == .media ? height * scale : height)
             )
         }
         let size = CGSize(
@@ -250,7 +291,7 @@ struct NotchGeometry: Equatable {
         let sizes = NotchModule.allCases.map {
             resolve(
                 state: .expanded($0), hasPhysicalNotch: hasPhysicalNotch, notchSize: notchSize,
-                settings: settings, shelfItemCount: .max, screenSize: screenSize
+                settings: settings, shelfRows: .max, screenSize: screenSize
             ).size
         }
         return .init(

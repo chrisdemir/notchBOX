@@ -113,7 +113,7 @@ final class AppSettingsStore: ObservableObject {
     private var isLoading = true
 
     private struct Payload: Codable {
-        var schemaVersion: Int? = 12
+        var schemaVersion: Int? = 13
         var hoverEnabled = true
         var clickEnabled: Bool?
         var pinEnabled: Bool?
@@ -183,6 +183,12 @@ final class AppSettingsStore: ObservableObject {
                 value.expandedWidth = fresh.expandedWidth
                 value.expandedHeight = fresh.expandedHeight
                 migratedDisplaySettings[id] = value
+            }
+        }
+        if let storedPayload, Self.storedSchemaVersion(storedPayload) < 13 {
+            // The overview has a second column; only the former default widens.
+            for (id, value) in migratedDisplaySettings where value.expandedWidth == 600 {
+                migratedDisplaySettings[id]?.expandedWidth = 640
             }
         }
         displaySettingsByID = migratedDisplaySettings
@@ -314,7 +320,7 @@ final class AppSettingsStore: ObservableObject {
             json["globalShortcut"] = GlobalShortcutChoice.controlOptionN.rawValue
         }
         json.removeValue(forKey: "shortcutKeyCode")
-        json["schemaVersion"] = 12
+        json["schemaVersion"] = 13
         return try? JSONSerialization.data(withJSONObject: json)
     }
 }

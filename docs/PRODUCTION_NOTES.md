@@ -57,3 +57,11 @@
 - Clipboard-Opt-in, Deduplizierung, Pinning, 25er-Limit und Passwortmanager-/Concealed-Pasteboard testen.
 - Reduce Transparency, Increase Contrast und Reduce Motion prüfen.
 - Acht Stunden Idle: CPU durchschnittlich unter 1 %, kein stetiges Speicherwachstum, keine dauerhaft laufende Animation.
+
+## Menu bar spacer
+
+macOS only keeps menu bar items clear of a real camera housing. For the drawn island `MenuBarSpacer` adds an empty status item of nooksi's own, as wide as the island. Its place is set with the undocumented `NSStatusItem Preferred Position <autosaveName>` default of nooksi itself and checked with `CGWindowListCopyWindowInfo`, which needs no permission. Items of other apps are never changed; quitting nooksi restores their places. Items without room on the left are hidden by macOS. Long app menus can still reach under the island from the left. If a macOS update ignores the key, the spacer gives up after eight attempts.
+
+## Living cover
+
+`CoverBackdrop` renders one 64 px blurred copy per title. `LivingCoverBackground` rotates it with Core Animation, only while the overview is open and something plays. Reduce Motion stops the movement; Reduce Transparency and Increase Contrast remove the background.

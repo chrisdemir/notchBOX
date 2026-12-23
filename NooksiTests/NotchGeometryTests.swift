@@ -75,7 +75,7 @@ struct NotchGeometryTests {
         #expect(settings.weather.isEnabled)
         #expect(settings.displaySettings.artificialShape == .island)
         #expect(settings.displaySettings.artificialNotchWidth == 280)
-        #expect(settings.displaySettings.expandedWidth == 600)
+        #expect(settings.displaySettings.expandedWidth == 640)
         #expect(settings.displaySettings.matchesMenuBar)
 
         // The migration runs once; later choices are left alone.
@@ -103,12 +103,26 @@ struct NotchGeometryTests {
                 var settings = DisplaySettings(); settings.expandedScale = scale
                 let panel = NotchGeometry.panelSize(hasPhysicalNotch: false, notchSize: notch, settings: settings, screenSize: screen)
                 for module in NotchModule.allCases {
-                    let size = NotchGeometry.resolve(state: .expanded(module), hasPhysicalNotch: false, notchSize: notch, settings: settings, shelfItemCount: 40, screenSize: screen).size
+                    let size = NotchGeometry.resolve(state: .expanded(module), hasPhysicalNotch: false, notchSize: notch, settings: settings, shelfRows: 8, screenSize: screen).size
                     #expect(size.width <= screen.width && size.height <= screen.height)
                     #expect(size.width <= panel.width && size.height <= panel.height)
                 }
             }
         }
+    }
+
+    @Test func calendarIsAsTallAsItsContent() {
+        func height(_ events: Int) -> CGFloat { AgendaLayout.height(isMonth: false, eventCount: events, weeks: 5) }
+        #expect((140...190).contains(height(0)))
+        #expect(height(1) - height(0) < AgendaLayout.rowHeight)
+        #expect(height(3) - height(2) == AgendaLayout.rowHeight + AgendaLayout.rowSpacing)
+        #expect(height(50) == AgendaLayout.maximumHeight)
+        // The month needs no more room for events; they scroll beside it.
+        let month = AgendaLayout.height(isMonth: true, eventCount: 0, weeks: 5)
+        #expect(month == AgendaLayout.height(isMonth: true, eventCount: 50, weeks: 5))
+        #expect(AgendaLayout.height(isMonth: true, eventCount: 0, weeks: 6) - month == AgendaLayout.monthRowHeight)
+        let panel = NotchGeometry.panelSize(hasPhysicalNotch: false, notchSize: notch, settings: .init(), screenSize: .init(width: 1_440, height: 900))
+        #expect(panel.height >= AgendaLayout.maximumHeight)
     }
 
     @Test func physicalNotchLeavesRoomForNavigationOnBothSides() {

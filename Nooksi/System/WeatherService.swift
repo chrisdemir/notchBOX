@@ -92,6 +92,11 @@ final class WeatherService: NSObject, ObservableObject {
         super.init()
     }
 
+    func restoreCache() {
+        if let data = defaults.data(forKey: cacheKey), let cached = try? JSONDecoder().decode(WeatherSnapshot.self, from: data),
+           Date().timeIntervalSince(cached.fetchedAt) < Self.maximumAge { current = cached }
+    }
+
     func configure(enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
@@ -101,8 +106,7 @@ final class WeatherService: NSObject, ObservableObject {
             defaults.removeObject(forKey: cacheKey)
             return
         }
-        if let data = defaults.data(forKey: cacheKey), let cached = try? JSONDecoder().decode(WeatherSnapshot.self, from: data),
-           Date().timeIntervalSince(cached.fetchedAt) < Self.maximumAge { current = cached }
+        restoreCache()
         let manager = CLLocationManager()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyReduced

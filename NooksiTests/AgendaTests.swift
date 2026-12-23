@@ -100,7 +100,7 @@ struct AgendaTests {
         let saved = try #require(JSONSerialization.jsonObject(with: savedData) as? [String: Any])
         #expect(saved["clock"] == nil)
         #expect(saved["appearancePreset"] == nil)
-        #expect(saved["schemaVersion"] as? Int == 12)
+        #expect(saved["schemaVersion"] as? Int == 13)
         #expect(migrated.globalShortcut == .controlOptionN)
         migrated.agenda.selectedCalendarIDs = []
         #expect(AppSettingsStore(defaults: defaults).agenda.selectedCalendarIDs == [])
@@ -215,7 +215,7 @@ struct AgendaTests {
         for range in AgendaRange.allCases {
             settings.agenda.range = range
             for width: CGFloat in [420, 680] {
-                let host = NSHostingView(rootView: AgendaView(service: service, settings: settings)
+                let host = NSHostingView(rootView: AgendaView(service: service, settings: settings, day: AgendaDay())
                     .padding(24).frame(width: width, height: 500).background(PremiumDesignTokens.midnightTop).environment(\.colorScheme, .dark))
                 host.frame = NSRect(x: 0, y: 0, width: width, height: 500)
                 host.layoutSubtreeIfNeeded()
@@ -229,7 +229,7 @@ struct AgendaTests {
         }
         for access in [CalendarAccess.notDetermined, .denied, .restricted, .failed, .available] {
             let empty = CalendarService(defaults: defaults, reader: FixtureReader(events: []), accessProvider: { access })
-            let renderer = ImageRenderer(content: AgendaView(service: empty, settings: settings).frame(width: 600, height: 500))
+            let renderer = ImageRenderer(content: AgendaView(service: empty, settings: settings, day: AgendaDay()).frame(width: 600, height: 500))
             #expect(renderer.cgImage != nil)
         }
     }

@@ -16,7 +16,7 @@ struct IdleIslandView: View {
         _weather = ObservedObject(wrappedValue: model.weather)
     }
 
-    private static let edgePadding: CGFloat = 9
+    static let edgePadding: CGFloat = 9
     private var height: CGFloat { model.geometry.size.height }
     static let detailWidth: CGFloat = 220
     private var showsDetails: Bool { model.geometry.size.width >= Self.detailWidth }
@@ -59,18 +59,8 @@ struct IdleIslandView: View {
     }
 
     private func mediaRow(_ media: MediaSnapshot) -> some View {
+        // Cover, title and bars belong to MediaHeroView.
         HStack(spacing: 8) {
-            CoverView(artwork: artwork, cornerRadius: 4.5)
-                .frame(width: height - 9, height: height - 9)
-                .allowsHitTesting(false)
-            if showsDetails {
-                Text(media.title)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .opacity(media.isPlaying ? 1 : 0.62)
-                    .contentTransition(.opacity)
-                    .allowsHitTesting(false)
-            }
             Spacer(minLength: 0)
             // Both buttons appear together, so neither moves under the pointer.
             if model.isPointerInside || !media.isPlaying {
@@ -82,9 +72,6 @@ struct IdleIslandView: View {
                 }
                 .padding(.trailing, NotchGeometry.idleControlInset - Self.edgePadding)
                 .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
-            } else {
-                EqualizerBars(color: artwork.palette.color, isPlaying: media.isPlaying)
-                    .frame(width: 20, height: max(8, height * 0.48))
             }
         }
     }

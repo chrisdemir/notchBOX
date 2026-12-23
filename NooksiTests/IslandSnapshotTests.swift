@@ -6,34 +6,86 @@ import Testing
 /// Renders every island state with the real views. Set NOOKSI_DESIGN_SNAPSHOT
 /// to a file path to also write the images next to it.
 struct IslandSnapshotTests {
-    @Test @MainActor func everyStateRendersInsideTheShape() async throws {
-        let model = AppModel(defaults: .temporary())
+    @Test(arguments: [ArtificialShape.notch, .island]) @MainActor
+    func everyStateRendersInsideTheShape(shape: ArtificialShape) async throws {
+        let defaults = UserDefaults.temporary()
+        let weather = WeatherSnapshot(temperature: 7.6, code: 2, isDay: true, fetchedAt: Date())
+        defaults.set(try JSONEncoder().encode(weather), forKey: "weather.current")
+        let reader = EventReader(events: Self.events(count: 3))
+        let calendar = CalendarService(defaults: defaults, reader: reader, accessProvider: { .available })
+        await calendar.refresh()?.value
+        // A pasteboard of its own keeps the real clipboard out of the test.
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let model = AppModel(defaults: defaults, calendar: calendar, clipboard: ClipboardStore(defaults: defaults, pasteboard: pasteboard))
+        defer { model.settings.clipboardHistoryEnabled = false; model.clipboard.stop() }
+        model.weather.restoreCache()
         model.settings.hoverEnabled = true
         model.settings.hoverDelay = 1.2
+        model.settings.displaySettings.artificialShape = shape
         model.updateDisplay(hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), screenSize: .init(width: 1_440, height: 900), scale: 2)
         let song = MediaSnapshot(
             title: "Night Drive – Extended Live Session in Berlin", artist: "Aurora Lane", source: "Safari",
-            duration: 247, elapsed: 83, isPlaying: true, artworkData: try cover(wide: false), artworkIdentifier: "square",
+            duration: 247, elapsed: 83, isPlaying: true, artworkData: try cover([.systemOrange, .systemPink, .systemIndigo]), artworkIdentifier: "square",
             capabilities: [.playPause, .previous, .next, .seek]
         )
         var video = song
-        video.title = "So baust du eine Insel"; video.artworkData = try cover(wide: true); video.artworkIdentifier = "wide"; video.isPlaying = false
+        video.title = "So baust du eine Insel"; video.artworkData = try cover([.systemTeal, .systemGreen], wide: true); video.artworkIdentifier = "wide"; video.isPlaying = false
+        var bright = song
+        bright.title = "Weiß"; bright.artworkData = try cover([.white, .systemYellow]); bright.artworkIdentifier = "bright"
+        var dark = song
+        dark.title = "Mitternacht"; dark.artworkData = try cover([.black, .darkGray]); dark.artworkIdentifier = "dark"
 
-        try await render(model, "idle-clock")
-        model.send(.openExpanded(.media)); try await render(model, "open-starter")
+        let prefix = "\(shape)-"
+        try await render(model, prefix + "idle-clock")
+        model.send(.openExpanded(.media)); try await render(model, prefix + "open-starter")
         model.send(.dismiss)
         model.receiveMediaSnapshot(song)
-        try await render(model, "idle-media")
-        model.send(.hoverChanged(true)); try await render(model, "idle-touched")
-        model.send(.openExpanded(.media)); try await render(model, "open-media")
-        model.receiveMediaSnapshot(video); try await render(model, "open-video-paused")
-        for module in [NotchModule.shelf, .screenshots, .agenda] {
-            model.send(.openExpanded(module)); try await render(model, "open-\(module.rawValue)")
+        try await render(model, prefix + "idle-media")
+        model.send(.hoverChanged(true)); try await render(model, prefix + "idle-touched")
+        model.send(.openExpanded(.media)); try await render(model, prefix + "open-media")
+        model.send(.openExpanded(.agenda)); try await render(model, prefix + "open-agenda")
+        if shape == .notch {
+            model.settings.agenda.range = .month; try await render(model, prefix + "open-month")
+            model.settings.agenda.range = .week
+            model.send(.openExpanded(.media))
+            for (name, media) in [("video-paused", video), ("bright", bright), ("dark", dark)] {
+                model.receiveMediaSnapshot(media); try await render(model, prefix + name)
+            }
+            model.send(.openExpanded(.screenshots)); try await render(model, prefix + "open-screenshots")
+            model.send(.openExpanded(.shelf)); try await render(model, prefix + "open-shelf")
+            let files = ["/System/Library/CoreServices/Finder.app", "/etc/hosts", "/Library/User Pictures"].map(URL.init(fileURLWithPath:))
+            model.shelf.add(urls: files, policy: .session)
+            try await render(model, prefix + "open-shelf-files")
+            model.send(.dragChanged(true)); try await render(model, prefix + "open-shelf-drag")
+            model.send(.dragChanged(false))
+            for text in ["Treffpunkt 18:30 Uhr am Bahnhof, Gleis 4. Bitte pünktlich sein.", "https://developer.apple.com/design", "let island = Notch()"] {
+                model.clipboard.addText(text)
+            }
+            model.settings.clipboardHistoryEnabled = true
+            model.send(.openExpanded(.shelf))
+            model.showsClipboard = true; try await render(model, prefix + "open-clipboard")
+            model.showsClipboard = false
+            model.send(.filesDropped(3)); try await render(model, prefix + "glance-drop")
         }
-        let files = ["/System/Library/CoreServices/Finder.app", "/etc/hosts", "/Library/User Pictures"].map(URL.init(fileURLWithPath:))
-        model.shelf.add(urls: files, policy: .session)
-        model.send(.openExpanded(.shelf)); try await render(model, "open-shelf-files")
-        model.send(.filesDropped(3)); try await render(model, "glance-drop")
+    }
+
+    private struct EventReader: CalendarReading {
+        let events: [CalendarEventSnapshot]
+        func read(from: Date, to: Date, selected: [String]?) async throws -> ([AgendaCalendar], [CalendarEventSnapshot]) {
+            ([.init(id: "a", title: "Privat", color: [0.2, 0.6, 1])], events)
+        }
+    }
+
+    private static func events(count: Int) -> [CalendarEventSnapshot] {
+        let colors: [[Double]] = [[0.25, 0.62, 1], [1, 0.62, 0.2], [0.5, 0.85, 0.4]]
+        let titles = ["Design Review", "Zahnarzt", "Abendessen mit Freunden"]
+        return (0..<count).map { index in
+            let start = Date().addingTimeInterval(Double(index) * 2_400 + 600)
+            return .init(id: "\(index)", calendarID: "a", calendarName: "Privat", color: colors[index % 3], title: titles[index % 3],
+                         start: start, end: start.addingTimeInterval(1_800), isAllDay: false,
+                         meetingURL: index == 0 ? URL(string: "https://meet.google.com/abc") : nil)
+        }
     }
 
     @MainActor private func render(_ model: AppModel, _ name: String) async throws {
@@ -51,7 +103,7 @@ struct IslandSnapshotTests {
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         // The centre of the top edge always belongs to the black island.
-        let top = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 2)?.usingColorSpace(.deviceRGB))
+        let top = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 10)?.usingColorSpace(.deviceRGB))
         #expect(top.redComponent < 0.35 && top.blueComponent < 0.35, "\(name)")
         if let path = ProcessInfo.processInfo.environment["NOOKSI_DESIGN_SNAPSHOT"] {
             let url = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("island-\(name).png")
@@ -60,12 +112,13 @@ struct IslandSnapshotTests {
         window.close()
     }
 
-    @MainActor private func cover(wide: Bool) throws -> Data {
+    @MainActor private func cover(_ colors: [NSColor], wide: Bool = false) throws -> Data {
         let size = NSSize(width: wide ? 480 : 300, height: wide ? 270 : 300)
         let image = NSImage(size: size, flipped: false) { rect in
-            NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])?.draw(in: rect, angle: 60)
+            NSGradient(colors: colors)?.draw(in: rect, angle: 60)
             NSColor.white.withAlphaComponent(0.85).setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: rect.width * 0.36, dy: rect.height * 0.30)).fill()
+            let side = rect.height * 0.36
+            NSBezierPath(ovalIn: NSRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)).fill()
             return true
         }
         let tiff = try #require(image.tiffRepresentation)

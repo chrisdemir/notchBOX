@@ -639,6 +639,7 @@ struct ResolvedArtwork {
     var revision = ""
     var image: NSImage?
     var palette = ArtworkPalette.fallback
+    var backdrop: CoverBackdrop?
 
     var aspectRatio: CGFloat {
         guard let image, image.size.height > 0 else { return 1 }
@@ -650,7 +651,8 @@ struct ResolvedArtwork {
         guard let data = media.artworkData, let image = NSImage(data: data) else { return .init(revision: media.artworkRevision) }
         return .init(
             revision: media.artworkRevision, image: image,
-            palette: ArtworkPaletteResolver.shared.palette(for: media.artworkRevision, data: data)
+            palette: ArtworkPaletteResolver.shared.palette(for: media.artworkRevision, data: data),
+            backdrop: CoverBackdrop.make(from: image)
         )
     }
 }

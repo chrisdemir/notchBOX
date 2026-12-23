@@ -414,7 +414,7 @@ private struct AppearanceSettingsView: View {
 
             Section("Signature") {
                 Text("Schwarz. Weiß. Dezente Artwork-Farbe in der Medienansicht.")
-                Picker("Größenprofil", selection: Binding(get: { settings.displaySettings.expandedWidth < 570 ? 0 : settings.displaySettings.expandedWidth > 660 ? 2 : 1 }, set: { value in
+                Picker("Größenprofil", selection: Binding(get: { settings.displaySettings.expandedWidth < 570 ? 0 : settings.displaySettings.expandedWidth > 690 ? 2 : 1 }, set: { value in
                     applyPreset(value == 0 ? .compact : value == 2 ? .spacious : .normal)
                 })) {
                     Text("Eng").tag(0)
@@ -526,9 +526,9 @@ private struct AppearanceSettingsView: View {
         case .compact:
             copy.expandedWidth = 540; copy.expandedHeight = 212
         case .normal:
-            copy.expandedWidth = 600; copy.expandedHeight = 222
+            copy.expandedWidth = 640; copy.expandedHeight = 222
         case .spacious:
-            copy.expandedWidth = 720; copy.expandedHeight = 250
+            copy.expandedWidth = 740; copy.expandedHeight = 250
         }
         settings.displaySettings = copy
     }

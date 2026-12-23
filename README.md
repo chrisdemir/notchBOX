@@ -11,8 +11,11 @@ Native macOS island for Macs with and without a camera housing. At rest it is as
 - Optional weather for the approximate location
 - Opt-in clipboard history for text, images, and files with sensitive-content filtering and a 25-item limit
 - File shelf with Quick Look, sharing, copy/path actions, Finder reveal, and safe ZIP export
-- Black design with accents in the colour of the current cover, SF Pro typography, and per-display size profiles
-- Read-only macOS calendar integration with Today / Week / Month views, calendar filters, meeting links, and brief reminders 5 / 10 / 15 / 30 minutes before events
+- The open island takes on the slowly moving colours of the current cover; cover, title and bars glide between the closed and open state
+- Overview with player, date, weather and the next two events; height of the calendar follows its content
+- Play/pause and next can be clicked on the closed island without opening it
+- Menu bar icons that would sit under the island move to its left (can be switched off)
+- Read-only macOS calendar integration with week and month views, calendar filters, meeting links, and brief reminders 5 / 10 / 15 / 30 minutes before events
 - First-run permission onboarding, German and English localization, keyboard navigation, and accessibility fallbacks
 
 ## Requirements
