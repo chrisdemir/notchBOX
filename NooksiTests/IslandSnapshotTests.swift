@@ -7,7 +7,7 @@ import Testing
 /// to a file path to also write the images next to it.
 struct IslandSnapshotTests {
     @Test @MainActor func everyStateRendersInsideTheShape() async throws {
-        let model = AppModel()
+        let model = AppModel(defaults: .temporary())
         model.settings.hoverEnabled = true
         model.settings.hoverDelay = 1.2
         model.updateDisplay(hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), screenSize: .init(width: 1_440, height: 900), scale: 2)

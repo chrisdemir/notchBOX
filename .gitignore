@@ -5,3 +5,4 @@ DerivedData/
 dist/
 *.xcuserstate
 xcuserdata/
+.swiftpm/

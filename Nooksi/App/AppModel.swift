@@ -35,12 +35,12 @@ final class AppModel: ObservableObject {
     /// SwiftUI only opens the settings scene from within a view.
     var openSettingsAction: (() -> Void)?
 
-    let settings = AppSettingsStore()
-    let shelf = ShelfStore()
-    let clipboard = ClipboardStore()
-    let activities = ActivityCenter()
-    let calendar = CalendarService()
-    let weather = WeatherService()
+    let settings: AppSettingsStore
+    let shelf: ShelfStore
+    let clipboard: ClipboardStore
+    let activities: ActivityCenter
+    let calendar: CalendarService
+    let weather: WeatherService
     let mediaHub = MediaProviderHub()
     let systemMonitor = SystemActivityMonitor()
     let screenshotMonitor = ScreenshotMonitor()
@@ -62,6 +62,15 @@ final class AppModel: ObservableObject {
     private var mediaSession = MediaSessionPresentation()
     private var cancellables: Set<AnyCancellable> = []
     private let logger = Logger(subsystem: "com.chrisdemir.Nooksi", category: "State")
+
+    init(defaults: UserDefaults = .standard) {
+        settings = AppSettingsStore(defaults: defaults)
+        shelf = ShelfStore(defaults: defaults)
+        clipboard = ClipboardStore(defaults: defaults)
+        activities = ActivityCenter(defaults: defaults)
+        calendar = CalendarService(defaults: defaults)
+        weather = WeatherService(defaults: defaults)
+    }
 
     /// Size of the visible island. Drawing and hit testing share this value.
     var geometry: NotchGeometry {

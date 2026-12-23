@@ -20,7 +20,10 @@ struct NooksiApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+    /// Xcode runs the tests inside the app. The app then stays passive and never
+    /// touches the user's settings.
+    private static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    let model = AppModel(defaults: isTesting ? UserDefaults(suiteName: "NooksiTests.host") ?? .standard : .standard)
     private var overlay: OverlayCoordinator?
     private var menuBarController: MenuBarController?
     private let hotKey = GlobalHotKey(id: 1)
@@ -33,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        guard !Self.isTesting else { return }
         menuBarController = MenuBarController(model: model)
         model.start()
         model.onOnboardingRequested = { [weak self] in self?.showOnboarding() }
