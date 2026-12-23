@@ -1,47 +1,28 @@
 #!/bin/zsh
+# Builds nooksi and installs it to /Applications. Settings are not touched.
 set -euo pipefail
 
 script_directory="${0:A:h}"
-project_directory="${script_directory:h}"
-build_directory="$(mktemp -d /tmp/nooksi-install.XXXXXX)"
-applications_directory="/Applications"
-installed_app="${applications_directory}/nooksi.app"
-built_app="${build_directory}/Build/Products/Debug/Nooksi.app"
+installed_app="/Applications/nooksi.app"
+backup_directory="${HOME}/Library/Application Support/Nooksi/Backup"
+build_directory="$(mktemp -d)"
+trap 'rm -rf "${build_directory}"' EXIT
 
-if [[ ! -d /Applications/Xcode.app/Contents/Developer ]]; then
-    print -u2 "Xcode wurde unter /Applications/Xcode.app nicht gefunden."
-    exit 1
-fi
+"${script_directory}/build-app.sh" "${build_directory}" release
 
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-
-print "nooksi wird als lokale Entwicklungs-App gebaut …"
-xcodebuild \
-    -project "${project_directory}/Nooksi.xcodeproj" \
-    -scheme Nooksi \
-    -configuration Debug \
-    -destination 'platform=macOS' \
-    -derivedDataPath "${build_directory}" \
-    build
-
-mkdir -p "${applications_directory}"
-
-# Avoid LaunchServices reusing a still-running Xcode debug instance with the
-# same bundle identifier when the installed app is opened below.
+# Quit the running copy, otherwise macOS would only bring it to the front.
 pkill -x Nooksi 2>/dev/null || true
+for _ in {1..30}; do pgrep -x Nooksi >/dev/null || break; sleep 0.1; done
 
 if [[ -d "${installed_app}" ]]; then
-    timestamp="$(date +%Y%m%d-%H%M%S)"
-    backup_directory="${project_directory}/.build/previous-installations"
-    backup_app="${backup_directory}/nooksi.previous-${timestamp}.backup"
+    # Only the latest version is kept, outside iCloud Drive. The .backup suffix
+    # hides it from Spotlight and Launchpad.
     mkdir -p "${backup_directory}"
-    print "Die bisherige Installation wird gesichert: ${backup_app}"
-    mv "${installed_app}" "${backup_app}"
+    rm -rf "${backup_directory}/nooksi.app.backup"
+    mv "${installed_app}" "${backup_directory}/nooksi.app.backup"
+    print "Vorherige Version gesichert: ${backup_directory}/nooksi.app.backup"
 fi
 
-ditto "${built_app}" "${installed_app}"
-open -n "${installed_app}"
-
-print ""
+ditto "${build_directory}/nooksi.app" "${installed_app}"
+open "${installed_app}"
 print "Installiert: ${installed_app}"
-print "Ab jetzt kannst du nooksi über Spotlight oder Finder starten."

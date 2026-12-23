@@ -62,6 +62,28 @@ enum AgendaLogic {
         events.filter { !$0.isAllDay && $0.end > now }.sorted { $0.start < $1.start }.first
     }
 
+    /// "Jetzt", "in 12 Min.", "14:30", "morgen 09:00" or "Fr 09:00".
+    static func countdown(to event: CalendarEventSnapshot, now: Date, calendar: Calendar = .current) -> String {
+        if event.start <= now { return String(localized: "Jetzt") }
+        let minutes = Int(ceil(event.start.timeIntervalSince(now) / 60))
+        if minutes < 60 { return String(format: String(localized: "in %lld Min."), minutes) }
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = calendar.timeZone
+        let time = event.start.formatted(style)
+        if calendar.isDate(event.start, inSameDayAs: now) { return time }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(event.start, inSameDayAs: tomorrow) {
+            return String(format: String(localized: "morgen %@"), time)
+        }
+        var weekday = Date.FormatStyle.dateTime.weekday(.abbreviated)
+        weekday.timeZone = calendar.timeZone
+        return event.start.formatted(weekday) + " " + time
+    }
+
+    /// Joining is offered shortly before the start and while a meeting runs.
+    static func joinURL(for event: CalendarEventSnapshot, now: Date) -> URL? {
+        event.start.timeIntervalSince(now) <= 15 * 60 && event.end > now ? event.meetingURL : nil
+    }
+
     static func due(_ event: CalendarEventSnapshot, now: Date, leadMinutes: Int) -> Bool {
         !event.isAllDay && event.start > now && event.start.timeIntervalSince(now) <= Double(leadMinutes * 60)
     }

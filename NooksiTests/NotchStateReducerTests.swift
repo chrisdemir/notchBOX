@@ -4,24 +4,31 @@ import Testing
 
 struct NotchStateReducerTests {
     @Test func outgoingFileDragKeepsHoverShelfAliveUntilSessionEnds() {
-        var reducer = NotchStateReducer(selectedModule: .shelf)
+        var reducer = NotchStateReducer(selectedModule: .media)
         _ = reducer.reduce(.hoverChanged(true))
         _ = reducer.reduce(.hoverDelayElapsed)
         _ = reducer.reduce(.interactionChanged(true))
-        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.shelf))
+        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
         #expect(!reducer.canCloseAutomatically)
         #expect(reducer.reduce(.interactionChanged(false)) == .idle)
     }
 
-    @Test func explicitModuleClickSurvivesResizeHoverExit() {
+    @Test func leavingClosesEveryModuleAndReenteringKeepsItOpen() {
         for module in NotchModule.allCases {
-            var reducer = NotchStateReducer(useCompactOnHover: true)
+            var reducer = NotchStateReducer()
             _ = reducer.reduce(.hoverChanged(true))
-            _ = reducer.reduce(.hoverDelayElapsed)
             #expect(reducer.reduce(.openExpanded(module)) == .expanded(module))
-            #expect(reducer.reduce(.hoverChanged(false)) == .expanded(module))
-            #expect(reducer.reduce(.outsideClicked) == .idle)
+            #expect(reducer.reduce(.hoverChanged(true)) == .expanded(module))
+            #expect(reducer.reduce(.hoverChanged(false)) == .idle)
         }
+    }
+
+    @Test func shortcutOpeningWaitsForThePointerInsteadOfClosing() {
+        var reducer = NotchStateReducer()
+        #expect(reducer.reduce(.shortcut) == .expanded(.media))
+        // The pointer never was on the island, so nothing has left it.
+        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
+        #expect(reducer.reduce(.shortcut) == .idle)
     }
 
     @Test func explicitModuleSwitchDoesNotRequireHoverEvent() {
@@ -32,23 +39,30 @@ struct NotchStateReducerTests {
         }
     }
 
-    @Test func hoverOpensOnlyAfterDelay() {
-        var reducer = NotchStateReducer(useCompactOnHover: true)
+    @Test func touchingOnlyHighlightsAndDwellingOpens() {
+        var reducer = NotchStateReducer()
         #expect(reducer.reduce(.hoverChanged(true)) == .idle)
-        #expect(reducer.reduce(.hoverDelayElapsed) == .compact(.shelf))
-        #expect(reducer.reduce(.hoverChanged(false)) == .idle)
+        #expect(reducer.isHovering)
+        #expect(reducer.reduce(.hoverDelayElapsed) == .expanded(.media))
     }
 
-    @Test func hoverSkipsCompactViewByDefaultSetting() {
+    @Test func brushingPastNeverOpens() {
         var reducer = NotchStateReducer()
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
         _ = reducer.reduce(.hoverChanged(true))
-        #expect(reducer.reduce(.hoverDelayElapsed) == .expanded(.media))
+        _ = reducer.reduce(.hoverChanged(false))
+        #expect(reducer.reduce(.hoverDelayElapsed) == .idle)
+    }
+
+    @Test func activitiesNeverReplaceTheSurfaceUnderThePointer() {
+        var reducer = NotchStateReducer()
+        _ = reducer.reduce(.hoverChanged(true))
+        #expect(reducer.reduce(.activity(.shelf(count: 1))) == .idle)
+        _ = reducer.reduce(.hoverDelayElapsed)
+        #expect(reducer.reduce(.activity(.shelf(count: 1))) == .expanded(.media))
     }
 
     @Test func hoverExpandedViewClosesWhenPointerLeaves() {
         var reducer = NotchStateReducer()
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
         _ = reducer.reduce(.hoverChanged(true))
         #expect(reducer.reduce(.hoverDelayElapsed) == .expanded(.media))
         #expect(reducer.reduce(.hoverChanged(false)) == .idle)
@@ -59,8 +73,8 @@ struct NotchStateReducerTests {
         _ = reducer.reduce(.hoverChanged(true))
         _ = reducer.reduce(.hoverDelayElapsed)
         _ = reducer.reduce(.pinToggled)
-        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.shelf))
-        #expect(reducer.reduce(.autoClose) == .expanded(.shelf))
+        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
+        #expect(reducer.reduce(.autoClose) == .expanded(.media))
     }
 
     @Test func hoverExpandedViewClosesWhenInteractionEndsOutside() {
@@ -68,7 +82,7 @@ struct NotchStateReducerTests {
         _ = reducer.reduce(.hoverChanged(true))
         _ = reducer.reduce(.hoverDelayElapsed)
         _ = reducer.reduce(.interactionChanged(true))
-        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.shelf))
+        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
         #expect(reducer.reduce(.interactionChanged(false)) == .idle)
     }
 
@@ -78,7 +92,7 @@ struct NotchStateReducerTests {
         _ = reducer.reduce(.hoverDelayElapsed)
         _ = reducer.reduce(.interactionChanged(true))
 
-        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.shelf))
+        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
         #expect(reducer.reduce(.interactionChanged(false)) == .idle)
         #expect(reducer.canCloseAutomatically)
     }
@@ -89,22 +103,20 @@ struct NotchStateReducerTests {
         _ = reducer.reduce(.hoverDelayElapsed)
         _ = reducer.reduce(.auxiliarySurfaceChanged(true))
 
-        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.shelf))
-        #expect(reducer.reduce(.outsideClicked) == .expanded(.shelf))
+        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
+        #expect(reducer.reduce(.outsideClicked) == .expanded(.media))
         #expect(reducer.reduce(.auxiliarySurfaceChanged(false)) == .idle)
     }
 
     @Test func delayedHoverDoesNotReplaceManualOpening() {
         var reducer = NotchStateReducer()
         _ = reducer.reduce(.hoverChanged(true))
-        #expect(reducer.reduce(.clicked) == .expanded(.media))
-        #expect(reducer.reduce(.hoverDelayElapsed) == .expanded(.media))
-        #expect(reducer.reduce(.hoverChanged(false)) == .expanded(.media))
+        _ = reducer.reduce(.openExpanded(.agenda))
+        #expect(reducer.reduce(.hoverDelayElapsed) == .expanded(.agenda))
     }
 
     @Test func passiveMediaActivityNeverChangesPresentationState() {
         var reducer = NotchStateReducer()
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
         _ = reducer.reduce(.hoverChanged(true))
         let activity = ActivityDescriptor.media(title: "Next Track", subtitle: "", isPlaying: true, progress: nil)
         #expect(reducer.reduce(.activity(activity)) == .idle)
@@ -123,58 +135,27 @@ struct NotchStateReducerTests {
         #expect(reducer.reduce(.activity(.system(kind: .mute, value: 1))) == .expanded(.media))
     }
 
-    @Test func mediaRefreshPreservesIdleCompactAndExpandedPresentation() {
-        var idle = NotchStateReducer()
-        #expect(idle.reduce(.mediaAvailabilityChanged(true)) == .idle)
-
-        var compact = NotchStateReducer(useCompactOnHover: true)
-        _ = compact.reduce(.mediaAvailabilityChanged(true))
-        _ = compact.reduce(.hoverChanged(true))
-        #expect(compact.reduce(.hoverDelayElapsed) == .compact(.media))
-        #expect(compact.reduce(.mediaAvailabilityChanged(true)) == .compact(.media))
-
-        var expanded = NotchStateReducer()
-        _ = expanded.reduce(.openExpanded(.media))
-        #expect(expanded.reduce(.mediaAvailabilityChanged(true)) == .expanded(.media))
-    }
-
-    @Test func cancelledDragRestoresExpandedHoverWhenCompactIsSkipped() {
+    @Test func cancelledDragRestoresThePreviousModule() {
         var reducer = NotchStateReducer()
         _ = reducer.reduce(.hoverChanged(true))
-        #expect(reducer.reduce(.dragChanged(true)) == .compact(.shelf))
-        #expect(reducer.reduce(.dragChanged(false)) == .expanded(.shelf))
+        _ = reducer.reduce(.openExpanded(.agenda))
+        #expect(reducer.reduce(.dragChanged(true)) == .expanded(.shelf))
+        #expect(reducer.reduce(.dragChanged(false)) == .expanded(.agenda))
     }
 
-    @Test func clickTogglesExpandedState() {
+    @Test func clickInsideAnOpenIslandNeverClosesIt() {
         var reducer = NotchStateReducer()
         #expect(reducer.reduce(.clicked) == .expanded(.media))
-        #expect(reducer.reduce(.clicked) == .idle)
+        #expect(reducer.reduce(.clicked) == .expanded(.media))
     }
 
-    @Test func dragHasPriorityOverActivities() {
+    @Test func dragOpensTheShelfInOneStepAndHasPriority() {
         var reducer = NotchStateReducer()
-        #expect(reducer.reduce(.dragChanged(true)) == .compact(.shelf))
-        let activity = ActivityDescriptor.system(kind: .volume, value: 0.5)
-        #expect(reducer.reduce(.activity(activity)) == .compact(.shelf))
-        #expect(reducer.reduce(.dragExpansionElapsed) == .expanded(.shelf))
-    }
-
-    @Test func repeatedDragUpdatesKeepExpandedShelfOpen() {
-        var reducer = NotchStateReducer()
-        _ = reducer.reduce(.dragChanged(true))
-        #expect(reducer.reduce(.dragExpansionElapsed) == .expanded(.shelf))
         #expect(reducer.reduce(.dragChanged(true)) == .expanded(.shelf))
+        #expect(reducer.reduce(.dragChanged(true)) == .expanded(.shelf))
+        #expect(reducer.reduce(.activity(.shelf(count: 1))) == .expanded(.shelf))
+        #expect(reducer.reduce(.selectModule(.media)) == .expanded(.shelf))
         #expect(reducer.isDragging)
-    }
-
-    @Test func fileDragImmediatelyOverridesExpandedMediaWithShelf() {
-        var reducer = NotchStateReducer()
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
-        _ = reducer.reduce(.hoverChanged(true))
-        _ = reducer.reduce(.hoverDelayElapsed)
-        #expect(reducer.reduce(.dragChanged(true)) == .compact(.shelf))
-        #expect(reducer.reduce(.mediaAvailabilityChanged(true)) == .compact(.shelf))
-        #expect(reducer.reduce(.dragExpansionElapsed) == .expanded(.shelf))
     }
 
     @Test func cancelledDragOutsideDoesNotRestoreHoverExpandedView() {
@@ -194,12 +175,6 @@ struct NotchStateReducerTests {
         #expect(activity.title == "3 Dateien abgelegt")
     }
 
-    @Test func browserMediaSourcesHaveReadableNames() {
-        #expect(MediaRemoteProvider.sourceDisplayName(applicationName: "", bundleIdentifier: "com.apple.Safari") == "Safari")
-        #expect(MediaRemoteProvider.sourceDisplayName(applicationName: "", bundleIdentifier: "com.google.Chrome") == "Google Chrome")
-        #expect(MediaRemoteProvider.sourceDisplayName(applicationName: "Brave Browser", bundleIdentifier: "com.brave.Browser") == "Brave Browser")
-    }
-
     @Test func browserDiscoveryChecksAllRunningBrowsers() {
         let browsers = BrowserMediaProvider.availableBrowsers(
             frontmostBundleIdentifier: "com.chrisdemir.Nooksi",
@@ -216,40 +191,6 @@ struct NotchStateReducerTests {
         )
 
         #expect(browsers.map(\.displayName) == ["Google Chrome", "Safari"])
-    }
-
-    @Test func youtubeSourceUsesMediaMetadataAndBrowser() {
-        let source = MediaRemoteProvider.sourceDisplayName(
-            metadata: ["https://www.youtube.com/watch?v=example"],
-            frontmostBundleIdentifier: "com.apple.Safari",
-            runningBundleIdentifiers: ["com.apple.Safari", "com.google.Chrome"]
-        )
-        #expect(source == "YouTube · Safari")
-    }
-
-    @Test func otherWebServicesUseMediaMetadataAndBrowser() {
-        let suno = MediaRemoteProvider.sourceDisplayName(
-            metadata: ["https://suno.com/song/example"],
-            frontmostBundleIdentifier: "com.google.Chrome",
-            runningBundleIdentifiers: ["com.google.Chrome"]
-        )
-        let tiktok = MediaRemoteProvider.sourceDisplayName(
-            metadata: ["https://www.tiktok.com/@creator/video/example"],
-            frontmostBundleIdentifier: "com.apple.Safari",
-            runningBundleIdentifiers: ["com.apple.Safari"]
-        )
-
-        #expect(suno == "Suno · Google Chrome")
-        #expect(tiktok == "TikTok · Safari")
-    }
-
-    @Test func sourceResolverDoesNotGuessBetweenMultipleBackgroundBrowsers() {
-        let source = MediaRemoteProvider.sourceDisplayName(
-            metadata: [],
-            frontmostBundleIdentifier: "com.chrisdemir.Nooksi",
-            runningBundleIdentifiers: ["com.apple.Safari", "com.google.Chrome"]
-        )
-        #expect(source.isEmpty)
     }
 
     @Test func browserFallbackRecognizesYouTubeTabs() {
@@ -564,46 +505,25 @@ struct NotchStateReducerTests {
         #expect(reducer.reduce(.selectModule(.media)) == .expanded(.media))
     }
 
-    @Test func hoverUsesMediaContextInsteadOfLastSelectedTab() {
-        var reducer = NotchStateReducer(useCompactOnHover: true)
-        #expect(reducer.reduce(.selectModule(.shelf)) == .expanded(.shelf))
-        _ = reducer.reduce(.dismiss)
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
-        _ = reducer.reduce(.hoverChanged(true))
-        #expect(reducer.reduce(.hoverDelayElapsed) == .compact(.media))
+    @Test func hoverAndClickOpenTheOverviewInsteadOfTheLastTab() {
+        for event in [NotchEvent.hoverDelayElapsed, .clicked] {
+            var reducer = NotchStateReducer()
+            _ = reducer.reduce(.selectModule(.shelf))
+            _ = reducer.reduce(.dismiss)
+            _ = reducer.reduce(.hoverChanged(true))
+            #expect(reducer.reduce(event) == .expanded(.media))
+        }
     }
 
-    @Test func manualOpeningStillUsesLastSelectedTab() {
+    @Test func shortcutUsesLastSelectedTab() {
         var reducer = NotchStateReducer()
         _ = reducer.reduce(.selectModule(.shelf))
         _ = reducer.reduce(.dismiss)
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
-        #expect(reducer.reduce(.clicked) == .expanded(.shelf))
+        #expect(reducer.reduce(.shortcut) == .expanded(.shelf))
     }
 
-    @Test func compactMediaCanOpenShelfWithoutExpanding() {
-        var reducer = NotchStateReducer(useCompactOnHover: true)
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
-        _ = reducer.reduce(.hoverChanged(true))
-        #expect(reducer.reduce(.hoverDelayElapsed) == .compact(.media))
-        #expect(reducer.reduce(.openCompact(.shelf)) == .compact(.shelf))
-        #expect(reducer.reduce(.mediaAvailabilityChanged(true)) == .compact(.shelf))
-        #expect(reducer.reduce(.activity(.media(title: "Track", subtitle: "", isPlaying: true, progress: nil))) == .compact(.shelf))
-        #expect(reducer.selectedModule == .media)
-    }
-
-    @Test func cancelledDragRestoresCompactMedia() {
-        var reducer = NotchStateReducer(useCompactOnHover: true)
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
-        _ = reducer.reduce(.hoverChanged(true))
-        _ = reducer.reduce(.hoverDelayElapsed)
-        #expect(reducer.reduce(.dragChanged(true)) == .compact(.shelf))
-        #expect(reducer.reduce(.dragChanged(false)) == .compact(.media))
-    }
-
-    @Test func completedDropReturnsToMediaAfterConfirmation() {
+    @Test func completedDropClosesAfterConfirmation() {
         var reducer = NotchStateReducer()
-        _ = reducer.reduce(.mediaAvailabilityChanged(true))
         _ = reducer.reduce(.clicked)
         _ = reducer.reduce(.pinToggled)
         _ = reducer.reduce(.dragChanged(true))
@@ -612,7 +532,12 @@ struct NotchStateReducerTests {
             return
         }
         #expect(!reducer.isPinned)
-        #expect(reducer.reduce(.dropConfirmationElapsed) == .compact(.media))
+        // The mouse-up that follows a drop must not undo the confirmation.
+        guard case .glance = reducer.reduce(.dragChanged(false)) else {
+            Issue.record("Confirmation was replaced")
+            return
+        }
+        #expect(reducer.reduce(.dropConfirmationElapsed) == .idle)
     }
 
     @Test func pinAndInteractionPreventAutomaticClosing() {
@@ -631,8 +556,8 @@ struct NotchStateReducerTests {
     @Test func dragCannotBeDismissed() {
         var reducer = NotchStateReducer()
         _ = reducer.reduce(.dragChanged(true))
-        #expect(reducer.reduce(.dismiss) == .compact(.shelf))
-        #expect(reducer.reduce(.outsideClicked) == .compact(.shelf))
-        #expect(reducer.reduce(.autoClose) == .compact(.shelf))
+        #expect(reducer.reduce(.dismiss) == .expanded(.shelf))
+        #expect(reducer.reduce(.outsideClicked) == .expanded(.shelf))
+        #expect(reducer.reduce(.autoClose) == .expanded(.shelf))
     }
 }

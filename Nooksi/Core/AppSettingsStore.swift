@@ -73,7 +73,6 @@ struct AudioSettings: Codable, Equatable, Sendable {
 @MainActor
 final class AppSettingsStore: ObservableObject {
     @Published var hoverEnabled: Bool { didSet { save() } }
-    @Published var useCompactOnHover: Bool { didSet { save() } }
     @Published var clickEnabled: Bool { didSet { save() } }
     @Published var pinEnabled: Bool { didSet { save() } }
     @Published var hoverDelay: Double { didSet { save() } }
@@ -91,6 +90,8 @@ final class AppSettingsStore: ObservableObject {
     @Published var agenda: AgendaSettings { didSet { save() } }
     @Published var screenshots: ScreenshotSettings { didSet { save() } }
     @Published var audio: AudioSettings { didSet { save() } }
+    @Published var weather: WeatherSettings { didSet { save() } }
+    @Published var showsClipboardFeedback: Bool { didSet { save() } }
     @Published private var storedDisplaySettings: DisplaySettings
     var displaySettings: DisplaySettings {
         get { storedDisplaySettings }
@@ -110,12 +111,11 @@ final class AppSettingsStore: ObservableObject {
     private var isLoading = true
 
     private struct Payload: Codable {
-        var schemaVersion: Int? = 11
+        var schemaVersion: Int? = 12
         var hoverEnabled = true
-        var useCompactOnHover: Bool?
         var clickEnabled: Bool?
         var pinEnabled: Bool?
-        var hoverDelay = 0.12
+        var hoverDelay = 0.4
         var autoCloseDelay = 3.0
         var displayTarget = DisplayTarget.automatic
         var openOnActiveDisplay: Bool?
@@ -131,6 +131,8 @@ final class AppSettingsStore: ObservableObject {
         var agenda: AgendaSettings?
         var screenshots: ScreenshotSettings?
         var audio: AudioSettings?
+        var weather: WeatherSettings?
+        var showsClipboardFeedback: Bool?
         var displaySettingsByID: [String: DisplaySettings] = [:]
     }
 
@@ -140,10 +142,11 @@ final class AppSettingsStore: ObservableObject {
         let storedPayload = defaults.data(forKey: storageKey)
         let payload = storedPayload.flatMap { Self.migrate($0) }.flatMap { try? JSONDecoder().decode(Payload.self, from: $0) } ?? Payload()
         hoverEnabled = payload.hoverEnabled
-        useCompactOnHover = payload.useCompactOnHover ?? false
         clickEnabled = payload.clickEnabled ?? true
         pinEnabled = payload.pinEnabled ?? true
-        hoverDelay = payload.hoverDelay.settingsClamped(to: 0...1.2)
+        // The former default opened the island far too eagerly.
+        let hasOldHoverDelay = storedPayload.map { Self.storedSchemaVersion($0) < 12 } == true && payload.hoverDelay < 0.3
+        hoverDelay = hasOldHoverDelay ? 0.4 : payload.hoverDelay.settingsClamped(to: 0...1.2)
         autoCloseDelay = payload.autoCloseDelay.settingsClamped(to: 0.8...30)
         displayTarget = payload.displayTarget
         openOnActiveDisplay = payload.openOnActiveDisplay ?? false
@@ -160,32 +163,22 @@ final class AppSettingsStore: ObservableObject {
         agenda = initialAgenda
         screenshots = payload.screenshots ?? ScreenshotSettings()
         audio = payload.audio ?? AudioSettings()
+        weather = payload.weather ?? WeatherSettings()
+        showsClipboardFeedback = payload.showsClipboardFeedback ?? false
         var migratedDisplaySettings = payload.displaySettingsByID
-        if (payload.schemaVersion ?? 1) < 4 {
+        if let storedPayload, Self.storedSchemaVersion(storedPayload) < 12 {
+            // Version 12 replaced the look and the opening behaviour. Choices such
+            // as position, width, shortcut and modules are kept.
             for id in migratedDisplaySettings.keys {
-                guard var displaySettings = migratedDisplaySettings[id] else { continue }
-                displaySettings.compactHeight = max(displaySettings.compactHeight, 132)
-                migratedDisplaySettings[id] = displaySettings
-            }
-        }
-        if (payload.schemaVersion ?? 1) < 8 {
-            for id in migratedDisplaySettings.keys {
-                guard var displaySettings = migratedDisplaySettings[id] else { continue }
-                if displaySettings.artificialShape == .notch, displaySettings.idleHeight <= 10 {
-                    displaySettings.artificialShape = .pill
-                    displaySettings.idleHeight = 16
-                }
-                migratedDisplaySettings[id] = displaySettings
-            }
-        }
-        if (payload.schemaVersion ?? 1) < 10 {
-            for id in migratedDisplaySettings.keys {
-                guard var displaySettings = migratedDisplaySettings[id] else { continue }
-                if displaySettings.artificialNotchVisible, displaySettings.ambientNotchMode != .off {
-                    if displaySettings.idleHeight <= 18 { displaySettings.idleHeight = 30 }
-                    if displaySettings.artificialNotchWidth <= 220 { displaySettings.artificialNotchWidth = 320 }
-                }
-                migratedDisplaySettings[id] = displaySettings
+                guard var value = migratedDisplaySettings[id] else { continue }
+                let fresh = DisplaySettings()
+                value.matchesMenuBar = true
+                value.shoulderWidth = fresh.shoulderWidth
+                value.shoulderDepth = fresh.shoulderDepth
+                value.cornerRadius = fresh.cornerRadius
+                value.expandedWidth = fresh.expandedWidth
+                value.expandedHeight = fresh.expandedHeight
+                migratedDisplaySettings[id] = value
             }
         }
         displaySettingsByID = migratedDisplaySettings
@@ -240,12 +233,11 @@ final class AppSettingsStore: ObservableObject {
     func resetModules() { modules = FeatureModuleConfiguration.defaults }
     func resetAll() {
         defaults.removeObject(forKey: key)
-        hoverEnabled = true; useCompactOnHover = false; clickEnabled = true; pinEnabled = true
-        hoverDelay = 0.12; autoCloseDelay = 3; displayTarget = .automatic; openOnActiveDisplay = false
+        hoverDelay = 0.4; autoCloseDelay = 3; displayTarget = .automatic; openOnActiveDisplay = false
         globalShortcut = .controlOptionN; shelfRetention = .session; autoCollectScreenshots = true; clipboardHistoryEnabled = false
         mirrorTimersInMenuBar = false; hasCompletedOnboarding = false
         preferredModule = .media
-        modules = FeatureModuleConfiguration.defaults; agenda = AgendaSettings(); screenshots = ScreenshotSettings(); audio = AudioSettings()
+        modules = FeatureModuleConfiguration.defaults; agenda = AgendaSettings(); screenshots = ScreenshotSettings(); audio = AudioSettings(); weather = WeatherSettings(); showsClipboardFeedback = false
         displaySettingsByID.removeAll(); displaySettings = DisplaySettings()
         save()
     }
@@ -255,7 +247,6 @@ final class AppSettingsStore: ObservableObject {
         displaySettingsByID[activeDisplayID] = displaySettings
         let payload = Payload(
             hoverEnabled: hoverEnabled,
-            useCompactOnHover: useCompactOnHover,
             clickEnabled: clickEnabled,
             pinEnabled: pinEnabled,
             hoverDelay: hoverDelay,
@@ -273,6 +264,8 @@ final class AppSettingsStore: ObservableObject {
             agenda: agenda,
             screenshots: screenshots,
             audio: audio,
+            weather: weather,
+            showsClipboardFeedback: showsClipboardFeedback,
             displaySettingsByID: displaySettingsByID
         )
         defaults.set(try? JSONEncoder().encode(payload), forKey: key)
@@ -284,6 +277,10 @@ final class AppSettingsStore: ObservableObject {
         for item in FeatureModuleConfiguration.defaults where !seen.contains(item.id) { result.append(item) }
         if !result.contains(where: \.isEnabled), let index = result.firstIndex(where: { $0.id == .media }) { result[index].isEnabled = true }
         return result
+    }
+
+    private static func storedSchemaVersion(_ data: Data) -> Int {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["schemaVersion"] as? Int ?? 1
     }
 
     private static func migrate(_ data: Data) -> Data? {
@@ -312,7 +309,7 @@ final class AppSettingsStore: ObservableObject {
             json["globalShortcut"] = GlobalShortcutChoice.controlOptionN.rawValue
         }
         json.removeValue(forKey: "shortcutKeyCode")
-        json["schemaVersion"] = 11
+        json["schemaVersion"] = 12
         return try? JSONSerialization.data(withJSONObject: json)
     }
 }

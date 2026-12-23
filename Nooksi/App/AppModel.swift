@@ -14,13 +14,14 @@ enum GlobalHotKeyStatus: Equatable, Sendable {
 final class AppModel: ObservableObject {
     @Published private(set) var state: NotchState = .idle
     @Published private(set) var media: MediaSnapshot = .empty
-    @Published private(set) var mediaSourceSelection = MediaSourceSelection.automatic
+    @Published private(set) var mediaPausedSince: Date?
     @Published private(set) var hasCompletedInitialMediaLookup = false
-    @Published private(set) var mediaSearchFocusRequest: UUID?
-    @Published var currentDisplayHasPhysicalNotch = false
-    @Published var currentNotchWidth: CGFloat = 180
-    @Published var currentNotchHeight: CGFloat = 10
-    @Published var currentDisplayScale: CGFloat = 2
+    @Published private(set) var isPointerInside = false
+    @Published private(set) var showsVolume = false
+    @Published private(set) var currentDisplayHasPhysicalNotch = false
+    @Published private(set) var currentNotchSize = CGSize(width: 320, height: 30)
+    @Published private(set) var currentScreenSize = CGSize(width: 1440, height: 900)
+    @Published private(set) var currentDisplayScale: CGFloat = 2
     @Published private(set) var systemVolume: Double = 0
     @Published private(set) var systemAudio: SystemAudioSnapshot = .unavailable
     @Published private(set) var lastScreenshot: URL?
@@ -31,12 +32,15 @@ final class AppModel: ObservableObject {
     @Published private(set) var globalHotKeyStatus = GlobalHotKeyStatus.checking
 
     var onOnboardingRequested: (() -> Void)?
+    /// SwiftUI only opens the settings scene from within a view.
+    var openSettingsAction: (() -> Void)?
 
     let settings = AppSettingsStore()
     let shelf = ShelfStore()
     let clipboard = ClipboardStore()
     let activities = ActivityCenter()
     let calendar = CalendarService()
+    let weather = WeatherService()
     let mediaHub = MediaProviderHub()
     let systemMonitor = SystemActivityMonitor()
     let screenshotMonitor = ScreenshotMonitor()
@@ -47,9 +51,8 @@ final class AppModel: ObservableObject {
     private var hoverOpenTask: Task<Void, Never>?
     private var hoverExitTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
-    private var dragExpansionTask: Task<Void, Never>?
     private var dragExitTask: Task<Void, Never>?
-    private var isFileDragInsideActivationZone = false
+    private var volumeTask: Task<Void, Never>?
     private var dropConfirmationTask: Task<Void, Never>?
     private var expiryTask: Task<Void, Never>?
     private var visibleMediaRefreshTask: Task<Void, Never>?
@@ -60,7 +63,40 @@ final class AppModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private let logger = Logger(subsystem: "com.chrisdemir.Nooksi", category: "State")
 
+    /// Size of the visible island. Drawing and hit testing share this value.
+    var geometry: NotchGeometry {
+        NotchGeometry.resolve(
+            state: state,
+            isHovering: isPointerInside,
+            hasPhysicalNotch: currentDisplayHasPhysicalNotch,
+            notchSize: currentNotchSize,
+            settings: settings.displaySettings,
+            shelfItemCount: shelf.items.count,
+            screenSize: currentScreenSize
+        )
+    }
+
+    func updateDisplay(hasPhysicalNotch: Bool, notchSize: CGSize, screenSize: CGSize, scale: CGFloat) {
+        if currentDisplayHasPhysicalNotch != hasPhysicalNotch { currentDisplayHasPhysicalNotch = hasPhysicalNotch }
+        if currentNotchSize != notchSize { currentNotchSize = notchSize }
+        if currentScreenSize != screenSize { currentScreenSize = screenSize }
+        if currentDisplayScale != scale { currentDisplayScale = scale }
+    }
+
     func start() {
+        weather.configure(enabled: settings.weather.isEnabled)
+        if settings.hasCompletedOnboarding { weather.requestAccess() }
+        settings.$weather.dropFirst().removeDuplicates().sink { [weak self] value in
+            Task { @MainActor in
+                self?.weather.configure(enabled: value.isEnabled)
+                self?.weather.requestAccess()
+            }
+        }.store(in: &cancellables)
+        settings.$hasCompletedOnboarding.dropFirst().filter { $0 }.sink { [weak self] _ in
+            Task { @MainActor in self?.weather.requestAccess() }
+        }.store(in: &cancellables)
+        // The island height depends on the number of shelf items.
+        shelf.$items.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         calendar.onReminder = { [weak self] event in
             guard let self, self.reducer.canCloseAutomatically,
                   !self.activities.active.contains(where: { $0.priority == .critical }) else { return false }
@@ -81,15 +117,11 @@ final class AppModel: ObservableObject {
             Task { @MainActor in guard let self else { return }; self.calendar.configure(value, enabled: self.settings.module(.agenda).isEnabled) }
         }.store(in: &cancellables)
         reducer = NotchStateReducer(
-            selectedModule: availablePreferredModule,
-            useCompactOnHover: settings.useCompactOnHover
+            selectedModule: availablePreferredModule
         )
         reducer.setAvailableModules(NotchModule.allCases.filter { isModuleEnabled($0) })
         settings.$preferredModule.dropFirst().sink { [weak self] _ in
             Task { @MainActor in guard let self else { return }; self.reducer.setPreferredModule(self.availablePreferredModule) }
-        }.store(in: &cancellables)
-        settings.$useCompactOnHover.dropFirst().sink { [weak self] enabled in
-            Task { @MainActor in self?.reducer.setUseCompactOnHover(enabled) }
         }.store(in: &cancellables)
         settings.$shelfRetention.dropFirst().sink { [weak self] policy in
             Task { @MainActor in self?.shelf.apply(policy: policy) }
@@ -108,9 +140,6 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.calendar.configure(self.settings.agenda, enabled: self.settings.module(.agenda).isEnabled)
                 self.reducer.setAvailableModules(NotchModule.allCases.filter { self.isModuleEnabled($0) })
-                let mediaAvailable = self.settings.module(.media).isEnabled &&
-                    !self.media.title.isEmpty && self.media.capabilities.contains(.playPause)
-                self.send(.mediaAvailabilityChanged(mediaAvailable))
                 if case .expanded(let module) = self.state, !self.isModuleEnabled(module) {
                     self.send(.selectModule(self.availablePreferredModule))
                 }
@@ -119,7 +148,8 @@ final class AppModel: ObservableObject {
         shelf.load(policy: settings.shelfRetention)
         clipboard.setMonitoring(settings.clipboardHistoryEnabled)
         clipboard.onEntryCaptured = { [weak self] entry in
-            self?.presentClipboardFeedback(for: entry)
+            guard let self, self.settings.showsClipboardFeedback else { return }
+            self.presentClipboardFeedback(for: entry)
         }
         activities.onPresentationRequested = { [weak self] activity in
             guard let self else { return }
@@ -151,6 +181,7 @@ final class AppModel: ObservableObject {
             if isVolumeChange {
                 if let value = activity.value { self.systemVolume = value }
                 self.systemAudio = self.systemMonitor.currentAudioSnapshot()
+                self.flashVolume()
                 return
             }
             self.activities.upsert(activity)
@@ -190,11 +221,12 @@ final class AppModel: ObservableObject {
 
     func stop() {
         calendar.stop()
+        weather.stop()
         hoverOpenTask?.cancel()
         hoverExitTask?.cancel()
         closeTask?.cancel()
-        dragExpansionTask?.cancel()
         dragExitTask?.cancel()
+        volumeTask?.cancel()
         dropConfirmationTask?.cancel()
         expiryTask?.cancel()
         visibleMediaRefreshTask?.cancel()
@@ -237,31 +269,19 @@ final class AppModel: ObservableObject {
             hoverOpenTask?.cancel()
             hoverExitTask?.cancel()
             hoverExitTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(120))
+                try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled, let self else { return }
                 self.finishHoverExit()
             }
             return
         }
-        if case .clicked = event {
-            if case .expanded = state { prepareForExplicitClose() }
-            else { mediaHub.refresh() }
-        }
-        if case .shortcut = event {
-            if case .expanded = state { prepareForExplicitClose() }
-            else { mediaHub.refresh() }
-        }
-        if case .dismiss = event { prepareForExplicitClose() }
         if case .selectModule(.media) = event { mediaHub.refresh() }
         if case .openExpanded(.media) = event { mediaHub.refresh() }
         if case .selectModule(let module) = event { settings.preferredModule = module }
         if case .openExpanded(let module) = event { settings.preferredModule = module }
         if case .filesDropped = event {
-            dragExpansionTask?.cancel()
-            dragExpansionTask = nil
             dragExitTask?.cancel()
             dragExitTask = nil
-            isFileDragInsideActivationZone = false
             isFileDragActive = false
         }
         if case .interactionChanged(true) = event { closeTask?.cancel() }
@@ -301,41 +321,42 @@ final class AppModel: ObservableObject {
         scheduleMediaExpiration(now: now)
         mediaHub.send(command)
     }
-    func selectMediaSource(_ selection: MediaSourceSelection) {
-        mediaSourceSelection = selection
-        mediaHub.selectSource(selection)
-    }
-
     func openMediaDestination(_ destination: MediaLaunchDestination) {
         let applicationURL = NSWorkspace.shared.urlForApplication(
             withBundleIdentifier: destination.bundleIdentifier
         )
-        selectMediaSource(applicationURL == nil ? .browser : destination.installedSourceSelection)
         NSWorkspace.shared.open(applicationURL ?? destination.webURL)
     }
 
     func searchYouTube(_ query: String) {
-        selectMediaSource(.browser)
         NSWorkspace.shared.open(MediaLaunchDestination.youtubeURL(query: query))
     }
 
-    func presentMediaSearch() {
-        mediaSearchFocusRequest = UUID()
-        send(.openExpanded(.media))
+    /// Scrolling over the island. Returns false where scrolling has another meaning.
+    func adjustVolume(by step: Double) -> Bool {
+        switch state {
+        case .idle, .expanded(.media): break
+        default: return false
+        }
+        guard systemAudio.canSetVolume else { return false }
+        if step > 0, systemAudio.isMuted { toggleSystemMute() }
+        setSystemVolume(min(max(systemVolume + step, 0), 1))
+        flashVolume()
+        return true
     }
 
-    func consumeMediaSearchFocusRequest(_ request: UUID) {
-        if mediaSearchFocusRequest == request { mediaSearchFocusRequest = nil }
-    }
-    func setMediaVolume(_ value: Double) {
-        if media.capabilities.contains(.volume) {
-            mediaSession.send(.setVolume(value))
-            media = mediaSession.snapshot
-            mediaHub.send(.setVolume(value))
-        } else {
-            setSystemVolume(value)
+    /// Briefly shows the level inside the idle island.
+    private func flashVolume() {
+        guard settings.audio.showHUD, state == .idle else { return }
+        volumeTask?.cancel()
+        if !showsVolume { showsVolume = true }
+        volumeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            self?.showsVolume = false
         }
     }
+
     func setSystemVolume(_ value: Double) {
         if systemMonitor.setVolume(value) {
             systemVolume = value
@@ -368,7 +389,9 @@ final class AppModel: ObservableObject {
 
     private func publishMediaPresentation() {
         let snapshot = mediaSession.snapshot
-        media = snapshot
+        // Players repeat identical data; avoid redrawing for it.
+        if media != snapshot { media = snapshot }
+        if mediaPausedSince != mediaSession.pausedSince { mediaPausedSince = mediaSession.pausedSince }
 
         if snapshot.title.isEmpty {
             activities.remove(id: "media.current")
@@ -380,11 +403,6 @@ final class AppModel: ObservableObject {
                 progress: snapshot.duration > 0 ? snapshot.progress : nil
             ))
         }
-
-        send(.mediaAvailabilityChanged(
-            settings.module(.media).isEnabled &&
-                !snapshot.title.isEmpty && snapshot.capabilities.contains(.playPause)
-        ))
     }
 
     private func scheduleMediaExpiration(now: Date = Date()) {
@@ -589,15 +607,17 @@ final class AppModel: ObservableObject {
     }
 
     private func publish() {
-        state = reducer.state
-        isPinned = reducer.isPinned
+        // Publishing unchanged values would restart SwiftUI animations.
+        if isPointerInside != reducer.isHovering { isPointerInside = reducer.isHovering }
+        if state != reducer.state { state = reducer.state }
+        if isPinned != reducer.isPinned { isPinned = reducer.isPinned }
         updateVisibleMediaRefresh()
     }
 
     private func updateVisibleMediaRefresh() {
         let isMediaVisible: Bool
         switch state {
-        case .compact(.media), .expanded(.media): isMediaVisible = true
+        case .expanded(.media): isMediaVisible = true
         default: isMediaVisible = false
         }
 
@@ -624,6 +644,18 @@ final class AppModel: ObservableObject {
         return [.media, .shelf, .screenshots, .agenda].first(where: { isModuleEnabled($0) }) ?? .media
     }
 
+    /// Enabled modules in the order chosen in the settings.
+    var navigationModules: [NotchModule] {
+        settings.modules.filter(\.isEnabled).map { configuration in
+            switch configuration.id {
+            case .media: .media
+            case .files: .shelf
+            case .screenshots: .screenshots
+            case .agenda: .agenda
+            }
+        }
+    }
+
     private func isModuleEnabled(_ module: NotchModule) -> Bool {
         let id: FeatureModuleID
         switch module {
@@ -634,10 +666,6 @@ final class AppModel: ObservableObject {
         }
         let configuration = settings.module(id)
         return configuration.isEnabled
-    }
-
-    private func prepareForExplicitClose() {
-        mediaHub.cancelPendingRefresh()
     }
 
     private func finishHoverExit() {
@@ -651,62 +679,35 @@ final class AppModel: ObservableObject {
     }
 
     private func handleDragChanged(_ active: Bool) {
+        dragExitTask?.cancel()
+        dragExitTask = nil
         if active {
-            isFileDragInsideActivationZone = true
-            dragExitTask?.cancel()
-            dragExitTask = nil
-            guard !isFileDragActive else {
-                scheduleDragExpansionIfNeeded()
-                return
-            }
-            dragExpansionTask?.cancel()
-            dragExpansionTask = nil
+            guard !isFileDragActive else { return }
             closeTask?.cancel()
             hoverOpenTask?.cancel()
             isFileDragActive = true
-            let old = state
             reducer.reduce(.dragChanged(true))
             publish()
-            if old != state { logger.debug("State changed: \(self.stateLogLabel, privacy: .public)") }
-            scheduleDragExpansionIfNeeded()
         } else {
-            isFileDragInsideActivationZone = false
             guard isFileDragActive else { return }
-            dragExitTask?.cancel()
+            // Releasing the mouse and receiving the drop arrive separately, so
+            // give a successful drop the chance to win.
             dragExitTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(160))
-                guard !Task.isCancelled, let self, self.isFileDragActive else { return }
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled, let self else { return }
                 self.dragExitTask = nil
-                self.dragExpansionTask?.cancel()
-                self.dragExpansionTask = nil
                 self.isFileDragActive = false
-                let old = self.state
                 self.reducer.reduce(.dragChanged(false))
                 self.publish()
-                if old != self.state { self.logger.debug("State changed: \(self.stateLogLabel, privacy: .public)") }
                 self.scheduleCloseIfNeeded()
             }
-        }
-    }
-
-    private func scheduleDragExpansionIfNeeded() {
-        guard dragExpansionTask == nil,
-              isFileDragActive,
-              case .compact(.shelf) = state
-        else { return }
-        dragExpansionTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let self else { return }
-            self.dragExpansionTask = nil
-            guard self.isFileDragActive, self.isFileDragInsideActivationZone else { return }
-            self.send(.dragExpansionElapsed)
         }
     }
 
     private func scheduleDropConfirmation() {
         dropConfirmationTask?.cancel()
         dropConfirmationTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.6))
+            try? await Task.sleep(for: .seconds(1.6))
             guard !Task.isCancelled, let self else { return }
             self.send(.dropConfirmationElapsed)
         }
@@ -721,7 +722,7 @@ final class AppModel: ObservableObject {
             guard activity.kind != .error else { return }
             delay = activity.expiresAt.map { max(0.1, $0.timeIntervalSinceNow) }
                 ?? settings.autoCloseDelay
-        case .compact, .expanded:
+        case .expanded:
             delay = settings.autoCloseDelay
         case .idle: return
         }
@@ -752,7 +753,6 @@ final class AppModel: ObservableObject {
         switch state {
         case .idle: "idle"
         case .glance(let activity): "glance.\(activity.kind.rawValue).\(activity.status.rawValue)"
-        case .compact(let module): "compact.\(module.rawValue)"
         case .expanded(let module): "expanded.\(module.rawValue)"
         }
     }

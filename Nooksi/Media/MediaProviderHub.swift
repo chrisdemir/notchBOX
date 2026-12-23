@@ -3,11 +3,12 @@ import Foundation
 
 @MainActor
 final class MediaProviderHub {
-    private enum ActiveProvider {
+    enum ActiveProvider {
         case primary, browser, fallback
     }
 
-    private let primary = MediaRemoteProvider()
+    /// The system-wide source. While it works, browsers are never scripted.
+    private let primary = SystemMediaBridge()
     private let browser = BrowserMediaProvider()
     private let fallback = AppleScriptMediaProvider()
     private var tasks: [Task<Void, Never>] = []
@@ -16,12 +17,14 @@ final class MediaProviderHub {
     private var browserSnapshot = MediaSnapshot.empty
     private var fallbackSnapshot = MediaSnapshot.empty
     private var activeProvider: ActiveProvider = .fallback
-    private var sourceSelection = MediaSourceSelection.automatic
+    private var isScriptingBrowsers = false
+    private let sourceSelection = MediaSourceSelection.automatic
     private var publishedSnapshot = MediaSnapshot.empty
     private var activationObserver: NSObjectProtocol?
 
     func start() {
-        primary.start(); browser.start(); fallback.start()
+        primary.onUnavailable = { [weak self] in self?.startBrowserScripting() }
+        primary.start(); fallback.start()
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
@@ -29,8 +32,7 @@ final class MediaProviderHub {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.primary.refresh()
-                self.browser.refreshImmediately()
+                if self.isScriptingBrowsers { self.browser.refreshImmediately() }
                 self.fallback.refresh(force: true)
                 self.publishBestSnapshot()
             }
@@ -63,9 +65,16 @@ final class MediaProviderHub {
         })
     }
 
+    private func startBrowserScripting() {
+        guard !isScriptingBrowsers else { return }
+        isScriptingBrowsers = true
+        browser.start()
+    }
+
     func refresh() {
-        primary.refresh()
-        browser.refresh()
+        // The bridge reports every change by itself; polling is only needed
+        // for the scripted fallbacks.
+        if isScriptingBrowsers { browser.refresh() }
         // The fallback returns immediately while its notification-backed
         // session is current, but also notices when Spotify launches or quits.
         fallback.refresh()
@@ -75,25 +84,11 @@ final class MediaProviderHub {
         browser.cancelPendingRefresh()
     }
 
-    func selectSource(_ selection: MediaSourceSelection) {
-        sourceSelection = selection
-        switch selection {
-        case .automatic:
-            refresh()
-        case .spotify:
-            fallback.refresh(force: true)
-            primary.refresh()
-        case .browser:
-            browser.refreshImmediately()
-            primary.refresh()
-        }
-        publishBestSnapshot()
-    }
-
     func stop() {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         primary.stop(); browser.stop(); fallback.stop()
+        isScriptingBrowsers = false
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
             self.activationObserver = nil
@@ -110,7 +105,7 @@ final class MediaProviderHub {
 
     private func publishBestSnapshot() {
         let frontmostBundleIdentifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        activeProvider = Self.selectedProvider(
+        activeProvider = !isScriptingBrowsers ? Self.bridgedProvider(system: primarySnapshot, player: fallbackSnapshot) : Self.selectedProvider(
             selection: sourceSelection,
             primary: primarySnapshot,
             browser: browserSnapshot,
@@ -126,6 +121,13 @@ final class MediaProviderHub {
         )
         publishedSnapshot = snapshot
         onSnapshot?(snapshot)
+    }
+
+    /// With the system bridge, macOS already knows what is playing. Spotify and
+    /// Music only fill in when they are open but not registered, usually paused.
+    nonisolated static func bridgedProvider(system: MediaSnapshot, player: MediaSnapshot) -> ActiveProvider {
+        if system.title.isEmpty { return .fallback }
+        return player.isPlaying && !system.isPlaying ? .fallback : .primary
     }
 
     nonisolated static func preferredSnapshot(

@@ -44,10 +44,10 @@ struct DesignSystemTests {
         let bright = ArtworkPaletteResolver.constrained(red: 1, green: 1, blue: 1)
         let vivid = ArtworkPaletteResolver.constrained(red: 1, green: 0, blue: 0.8)
 
-        #expect(max(dark.red, dark.green, dark.blue) >= 0.54)
-        #expect(max(bright.red, bright.green, bright.blue) <= 0.79)
-        #expect(max(vivid.red, vivid.green, vivid.blue) <= 0.79)
-        #expect(max(vivid.red, vivid.green, vivid.blue) - min(vivid.red, vivid.green, vivid.blue) < 0.60)
+        #expect(max(dark.red, dark.green, dark.blue) >= 0.73)
+        #expect(max(bright.red, bright.green, bright.blue) <= 0.95)
+        #expect(max(vivid.red, vivid.green, vivid.blue) <= 0.95)
+        #expect(max(vivid.red, vivid.green, vivid.blue) - min(vivid.red, vivid.green, vivid.blue) < 0.70)
         #expect(abs(bright.red - bright.green) < 0.001)
         #expect(abs(bright.green - bright.blue) < 0.001)
     }
@@ -65,8 +65,8 @@ struct DesignSystemTests {
         for (index, data) in scenarios.enumerated() {
             let palette = resolver.palette(for: "legibility-\(UUID())-\(index)", data: data)
             let maximum = max(palette.red, palette.green, palette.blue)
-            #expect(maximum >= 0.54)
-            #expect(maximum <= 0.79)
+            #expect(maximum >= 0.73)
+            #expect(maximum <= 0.95)
         }
     }
 

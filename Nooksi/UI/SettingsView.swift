@@ -332,9 +332,6 @@ private struct BehaviorSettingsView: View {
         NativeSettingsForm {
             Section("Öffnen & Interaktion") {
                 Toggle("Bei Hover öffnen", isOn: $settings.hoverEnabled)
-                Toggle("Beim Hover zunächst kompakt öffnen", isOn: $settings.useCompactOnHover)
-                    .disabled(!settings.hoverEnabled)
-                    .help("Ausgeschaltet öffnet die Notch beim Hover direkt die vollständige Ansicht.")
                 Toggle("Bei Klick öffnen", isOn: $settings.clickEnabled)
                 Toggle("Pin-Funktion anzeigen", isOn: $settings.pinEnabled)
             }
@@ -417,7 +414,7 @@ private struct AppearanceSettingsView: View {
 
             Section("Signature") {
                 Text("Schwarz. Weiß. Dezente Artwork-Farbe in der Medienansicht.")
-                Picker("Größenprofil", selection: Binding(get: { settings.displaySettings.expandedWidth < 640 ? 0 : settings.displaySettings.expandedWidth > 740 ? 2 : 1 }, set: { value in
+                Picker("Größenprofil", selection: Binding(get: { settings.displaySettings.expandedWidth < 570 ? 0 : settings.displaySettings.expandedWidth > 660 ? 2 : 1 }, set: { value in
                     applyPreset(value == 0 ? .compact : value == 2 ? .spacious : .normal)
                 })) {
                     Text("Eng").tag(0)
@@ -470,8 +467,12 @@ private struct AppearanceSettingsView: View {
                     Text("Insel").tag(ArtificialShape.island)
                     Text("Pill").tag(ArtificialShape.pill)
                 }
-                appearanceSlider("Breite", \.artificialNotchWidth, 140...320)
-                appearanceSlider("Höhe", \.idleHeight, 0...44)
+                appearanceSlider("Breite", \.artificialNotchWidth, 140...420)
+                Toggle("Höhe an Menüleiste anpassen", isOn: Binding(
+                    get: { settings.displaySettings.matchesMenuBar },
+                    set: { settings.displaySettings.matchesMenuBar = $0 }
+                ))
+                if !settings.displaySettings.matchesMenuBar { appearanceSlider("Höhe", \.idleHeight, 0...44) }
                 Text("Wenn sie unsichtbar ist, bleibt der Hover- und Klickbereich oben am Bildschirm aktiv.")
                     .foregroundStyle(.secondary)
             }
@@ -517,11 +518,11 @@ private struct AppearanceSettingsView: View {
         var copy = settings.displaySettings
         switch preset {
         case .compact:
-            copy.compactWidth = 380; copy.compactHeight = 128; copy.expandedWidth = 600; copy.expandedHeight = 214
+            copy.expandedWidth = 540; copy.expandedHeight = 212
         case .normal:
-            copy.compactWidth = 420; copy.compactHeight = 132; copy.expandedWidth = 680; copy.expandedHeight = 238
+            copy.expandedWidth = 600; copy.expandedHeight = 222
         case .spacious:
-            copy.compactWidth = 470; copy.compactHeight = 146; copy.expandedWidth = 820; copy.expandedHeight = 280
+            copy.expandedWidth = 720; copy.expandedHeight = 250
         }
         settings.displaySettings = copy
     }
@@ -608,6 +609,43 @@ private struct ModuleSettingsView: View {
     }
 }
 
+private struct WeatherSettingsSection: View {
+    @ObservedObject private var settings: AppSettingsStore
+    @ObservedObject private var weather: WeatherService
+
+    init(model: AppModel) {
+        _settings = ObservedObject(wrappedValue: model.settings)
+        _weather = ObservedObject(wrappedValue: model.weather)
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Wetter anzeigen", isOn: $settings.weather.isEnabled)
+            if settings.weather.isEnabled {
+                LabeledContent("Status") {
+                    if let current = weather.current {
+                        Text("\(current.temperatureText) · \(current.description)").foregroundStyle(.secondary)
+                    } else if weather.authorization == .notDetermined {
+                        Button("Standort freigeben") { weather.requestAccess() }
+                    } else if !WeatherService.isAuthorized(weather.authorization) {
+                        Button("Ortungsdienste öffnen") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    } else {
+                        Text("Wird geladen …").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } header: {
+            Text("Wetter")
+        } footer: {
+            Text("Daten von Open-Meteo.com. Dafür wird nur dein auf etwa 10 km gerundeter Standort übertragen.")
+        }
+    }
+}
+
 private struct ActivitySettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var center: ActivityCenter
@@ -622,6 +660,7 @@ private struct ActivitySettingsView: View {
     var body: some View {
         NativeSettingsForm {
             AgendaSettingsView(model: model)
+            WeatherSettingsSection(model: model)
             Section("Live Activities") {
                 Toggle("Systemstatus anzeigen", isOn: Binding(get: { model.settings.audio.showHUD }, set: { model.settings.audio.showHUD = $0 }))
                 Toggle("Timer zusätzlich in der Menüleiste anzeigen", isOn: Binding(
@@ -652,6 +691,11 @@ private struct ActivitySettingsView: View {
                     get: { model.settings.clipboardHistoryEnabled },
                     set: { model.settings.clipboardHistoryEnabled = $0 }
                 ))
+                Toggle("Beim Kopieren kurz einblenden", isOn: Binding(
+                    get: { model.settings.showsClipboardFeedback },
+                    set: { model.settings.showsClipboardFeedback = $0 }
+                ))
+                .disabled(!model.settings.clipboardHistoryEnabled)
                 LabeledContent("Gespeichert") {
                     Text("\(clipboard.entries.count) von 25").monospacedDigit().foregroundStyle(.secondary)
                 }
@@ -853,7 +897,7 @@ private struct AboutSettingsView: View {
 
             Section("Datenschutz") {
                 Label {
-                    Text("Alle Einstellungen und Metadaten bleiben lokal. nooksi sendet keine Telemetrie.")
+                    Text("Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Keine Telemetrie.")
                         .font(NooksiTypography.font(.callout))
                 } icon: {
                     Image(systemName: "lock.shield.fill")
@@ -916,7 +960,7 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 12) {
-                Label("Alle Daten bleiben lokal auf deinem Mac.", systemImage: "lock.fill")
+                Label("Deine Dateien und Termine bleiben auf deinem Mac.", systemImage: "lock.fill")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -1019,6 +1063,13 @@ struct OnboardingView: View {
                     symbol: "calendar",
                     granted: model.calendar.access == .available
                 ) { Task { await model.calendar.requestAccess() } }
+
+                permissionRow(
+                    title: "Wetter am aktuellen Ort",
+                    subtitle: "Überträgt nur den ungefähren Standort an Open-Meteo",
+                    symbol: "cloud.sun.fill",
+                    granted: WeatherService.isAuthorized(model.weather.authorization)
+                ) { model.weather.requestAccess() }
 
                 permissionRow(
                     title: "Medien aus Apps und Browsern steuern",
@@ -1198,11 +1249,11 @@ private struct OnboardingNotchDemo: View {
                                     }
                                     Spacer()
                                     NooksiSymbol(name: "backward.end.fill", role: .secondary, compact: true)
-                                        .nooksiGlassIconSurface(role: .secondary, compact: true)
+                                        .nooksiIconSurface(role: .secondary, compact: true)
                                     NooksiSymbol(name: "pause.fill", role: .primary, compact: true)
-                                        .nooksiGlassIconSurface(role: .primary, compact: true)
+                                        .nooksiIconSurface(role: .primary, compact: true)
                                     NooksiSymbol(name: "forward.end.fill", role: .secondary, compact: true)
-                                        .nooksiGlassIconSurface(role: .secondary, compact: true)
+                                        .nooksiIconSurface(role: .secondary, compact: true)
                                 }
                                 VStack(alignment: .leading, spacing: 5) {
                                     NooksiProgress(
@@ -1213,7 +1264,7 @@ private struct OnboardingNotchDemo: View {
                             }
                             .padding(.horizontal, 11)
                             .padding(.vertical, 9)
-                            .nooksiGlassSurface(cornerRadius: 13, strength: 0.08)
+                            .nooksiSurface(cornerRadius: 13)
                         case 1:
                             Label("Datei hier ablegen – Original bleibt unverändert", systemImage: "arrow.down.doc.fill")
                                 .font(.system(size: 12.5, weight: .medium))
@@ -1242,8 +1293,8 @@ private struct OnboardingNotchDemo: View {
                 .padding(.bottom, 18)
             }
             .frame(width: 440, height: 132)
-            .clipShape(NotchShape(radius: 24, shoulderWidth: 24, shoulderDepth: 14, style: .notch))
-            .overlay { NotchShape(radius: 24, shoulderWidth: 24, shoulderDepth: 14, style: .notch).stroke(PremiumDesignTokens.hairline, lineWidth: 0.6) }
+            .clipShape(NotchShape(radius: 24, shoulderWidth: 14, shoulderDepth: 14, style: .notch))
+            .overlay { NotchShape(radius: 24, shoulderWidth: 14, shoulderDepth: 14, style: .notch).stroke(PremiumDesignTokens.hairline, lineWidth: 0.6) }
             .shadow(color: .black.opacity(0.38), radius: 24, y: 12)
         }
     }

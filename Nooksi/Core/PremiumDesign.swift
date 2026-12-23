@@ -95,40 +95,36 @@ enum NooksiControlTokens {
         return activeSymbolOpacity
     }
 
-    static func surfaceGlass(contrast: ColorSchemeContrast, strength: Double = 0.08) -> Glass {
-        let baseOpacity = contrast == .increased ? 0.22 : 0.08
-        let preferenceOpacity = min(max(strength, 0), 0.35) * 0.28
-        return .regular.tint(.black.opacity(baseOpacity + preferenceOpacity))
-    }
-
-    static func controlGlass(for role: NooksiControlRole, contrast: ColorSchemeContrast) -> Glass {
-        let opacity: Double
-        switch role {
-        case .primary: opacity = contrast == .increased ? 0.30 : 0.19
-        case .secondary: opacity = contrast == .increased ? 0.20 : 0.08
-        case .navigation: opacity = contrast == .increased ? 0.22 : 0.10
-        case .tertiary: opacity = contrast == .increased ? 0.18 : 0.065
+    static func surfaceOpacity(for role: NooksiControlRole, contrast: ColorSchemeContrast) -> Double {
+        let base: Double = switch role {
+        case .primary: 0.16
+        case .secondary: 0.09
+        case .navigation: 0.12
+        case .tertiary: 0
         }
-        return .regular.tint(Color.primary.opacity(opacity)).interactive()
+        return contrast == .increased ? base + 0.14 : base
     }
 }
 
 enum NooksiMotion {
     static let press = Animation.easeOut(duration: 0.11)
     static let content = Animation.easeInOut(duration: 0.22)
-    static let crossfade = Animation.easeInOut(duration: 0.22)
-    static let container = Animation.spring(response: 0.34, dampingFraction: 0.88)
+    static let crossfade = Animation.easeInOut(duration: 0.35)
+    static let container = Animation.spring(response: 0.36, dampingFraction: 0.84)
 
-    static func container(speed: Double, springIntensity: Double = 0.08) -> Animation {
-        let response = 0.34 / max(0.6, speed)
-        let damping = max(0.80, min(0.94, 0.92 - springIntensity * 0.45))
-        return .spring(response: response, dampingFraction: damping)
+    /// The one spring that moves the island. Springs retarget smoothly when the
+    /// pointer leaves halfway through opening.
+    static func island(speed: Double, springIntensity: Double) -> Animation {
+        .spring(
+            response: 0.38 / max(0.6, speed),
+            dampingFraction: max(0.72, min(0.95, 0.86 - springIntensity * 0.5))
+        )
     }
 }
 
 enum NooksiTypography {
     static func font(size: CGFloat, weight: Font.Weight = .medium, design: Font.Design = .default) -> Font {
-        .system(size: max(7, size), weight: weight, design: design)
+        .system(size: max(11, size), weight: weight, design: design)
     }
 
     static func font(_ style: Font.TextStyle) -> Font {
@@ -143,7 +139,7 @@ enum NooksiTypography {
     }
 
     static func content(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .default)
+        .system(size: max(11, size), weight: weight, design: .default)
     }
 }
 
@@ -189,7 +185,7 @@ struct NooksiAppIconView: View {
 extension DisplaySettings {
     mutating func apply(_ preset: AppearancePreset) {
         opacity = 1; shadowStrength = 0.30; materialStrength = 0.04
-        gradientStrength = 0.035; coverGlow = 0.14; animationSpeed = 1; springIntensity = 0
+        gradientStrength = 0.035; coverGlow = 0.22; animationSpeed = 1; springIntensity = 0.08
         clamp()
     }
 }
@@ -234,95 +230,106 @@ struct NooksiSymbol: View {
     }
 }
 
-struct NooksiGlassIconSurfaceModifier: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+struct NooksiIconSurfaceModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     let role: NooksiControlRole
     var compact = false
+    var isHighlighted = false
+    var customDiameter: CGFloat?
 
     func body(content: Content) -> some View {
-        let diameter = NooksiControlTokens.diameter(for: role, compact: compact)
-        let sizedContent = content
+        let diameter = customDiameter ?? NooksiControlTokens.diameter(for: role, compact: compact)
+        let opacity = NooksiControlTokens.surfaceOpacity(for: role, contrast: contrast)
+        content
             .frame(width: diameter, height: diameter)
+            .background(Color.primary.opacity(opacity + (isHighlighted ? 0.10 : 0)), in: Circle())
             .contentShape(Circle())
+    }
+}
 
-        if reduceTransparency {
-            sizedContent.background(
-                Color(nsColor: .windowBackgroundColor).opacity(contrast == .increased ? 1 : 0.95),
-                in: Circle()
-            )
-        } else {
-            sizedContent.glassEffect(
-                NooksiControlTokens.controlGlass(for: role, contrast: contrast),
-                in: Circle()
-            )
+/// A quiet icon button: no frame at rest, a soft circle under the pointer.
+struct NooksiIconButtonStyle: ButtonStyle {
+    let role: NooksiControlRole
+    var compact = false
+    var diameter: CGFloat?
+
+    func makeBody(configuration: Configuration) -> some View {
+        Label(role: role, compact: compact, diameter: diameter, configuration: configuration)
+    }
+
+    private struct Label: View {
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var hovering = false
+        let role: NooksiControlRole
+        let compact: Bool
+        let diameter: CGFloat?
+        let configuration: ButtonStyleConfiguration
+
+        var body: some View {
+            configuration.label
+                .modifier(NooksiIconSurfaceModifier(role: role, compact: compact, isHighlighted: hovering && isEnabled, customDiameter: diameter))
+                .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? 0.90 : 1)
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .animation(reduceMotion ? nil : NooksiMotion.press, value: configuration.isPressed)
+                .animation(reduceMotion ? nil : NooksiMotion.press, value: hovering)
+                .onHover { hovering = $0 }
         }
     }
 }
 
-struct NooksiGlassIconButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
+struct NooksiPillButtonStyle: ButtonStyle {
+    var tint: Color?
 
-    let role: NooksiControlRole
-    var compact = false
+    func makeBody(configuration: Configuration) -> some View { Label(tint: tint, configuration: configuration) }
 
-    func makeBody(configuration: Configuration) -> some View {
-        let content = configuration.label
-            .modifier(NooksiGlassIconSurfaceModifier(role: role, compact: compact))
-        return content.scaleEffect(
-            configuration.isPressed && isEnabled
-                ? NooksiControlTokens.pressedScale
-                : (hovering && isEnabled ? NooksiControlTokens.hoverScale : 1)
-        )
-        .brightness(hovering && isEnabled ? 0.045 : 0)
-        .animation(reduceMotion ? nil : NooksiMotion.press, value: configuration.isPressed)
-        .animation(reduceMotion ? nil : NooksiMotion.press, value: hovering)
-        .onHover { hovering = $0 }
+    private struct Label: View {
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.colorSchemeContrast) private var contrast
+        @State private var hovering = false
+        let tint: Color?
+        let configuration: ButtonStyleConfiguration
+
+        var body: some View {
+            configuration.label
+                .font(NooksiTypography.font(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 11)
+                .frame(height: 26)
+                .foregroundStyle(tint == nil ? AnyShapeStyle(Color.primary) : AnyShapeStyle(PremiumDesignTokens.interactiveForeground))
+                .background(
+                    (tint ?? Color.primary.opacity(contrast == .increased ? 0.24 : 0.11))
+                        .opacity(1),
+                    in: Capsule()
+                )
+                .brightness(hovering && isEnabled ? 0.08 : 0)
+                .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : NooksiControlTokens.disabledSymbolOpacity)
+                .contentShape(Capsule())
+                .animation(reduceMotion ? nil : NooksiMotion.press, value: hovering)
+                .onHover { hovering = $0 }
+        }
     }
 }
 
 extension View {
-    func nooksiGlassIconSurface(role: NooksiControlRole, compact: Bool = false) -> some View {
-        modifier(NooksiGlassIconSurfaceModifier(role: role, compact: compact))
+    func nooksiIconSurface(role: NooksiControlRole, compact: Bool = false) -> some View {
+        modifier(NooksiIconSurfaceModifier(role: role, compact: compact))
     }
 }
 
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let content = configuration.label.font(NooksiTypography.font(size: 13, weight: .semibold))
-            .padding(.horizontal, 12).padding(.vertical, 8)
+        configuration.label.font(NooksiTypography.font(size: 13, weight: .semibold))
+            .padding(.horizontal, 14).padding(.vertical, 7)
             .foregroundStyle(Color.primary.opacity(isEnabled ? 1 : NooksiControlTokens.disabledSymbolOpacity))
-
-        return Group {
-            if reduceTransparency {
-                content.background(
-                    Color(nsColor: .windowBackgroundColor).opacity(contrast == .increased ? 1 : 0.95),
-                    in: RoundedRectangle(cornerRadius: PremiumDesignTokens.controlRadius, style: .continuous)
-                )
-            } else {
-                content.glassEffect(
-                    NooksiControlTokens.controlGlass(for: .primary, contrast: contrast),
-                    in: RoundedRectangle(cornerRadius: PremiumDesignTokens.controlRadius, style: .continuous)
-                )
-            }
-        }
-        .scaleEffect(
-            configuration.isPressed && isEnabled
-                ? NooksiControlTokens.pressedScale
-                : (hovering && isEnabled ? 1.012 : 1)
-        )
-        .brightness(hovering && isEnabled ? 0.035 : 0)
-        .animation(reduceMotion ? nil : NooksiMotion.press, value: configuration.isPressed)
-        .animation(reduceMotion ? nil : NooksiMotion.press, value: hovering)
-        .onHover { hovering = $0 }
+            .background(Color.primary.opacity(contrast == .increased ? 0.28 : 0.15), in: Capsule())
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(reduceMotion ? nil : NooksiMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -345,25 +352,6 @@ struct PremiumSettingsGroupBoxStyle: GroupBoxStyle {
     }
 }
 
-struct ModuleGlyph: View {
-    let module: NotchModule
-    var isActive = true
-    private var symbol: String {
-        switch module {
-        case .media: "play.fill"
-        case .shelf: "tray.full.fill"
-        case .screenshots: "camera.viewfinder"
-        case .agenda: "calendar"
-        }
-    }
-
-    var body: some View {
-        NooksiSymbol(name: symbol, role: .navigation, isActive: isActive)
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
-    }
-}
-
 struct NooksiProgress: View {
     let value: Double
     var tint: Color = PremiumDesignTokens.interactive
@@ -383,69 +371,169 @@ struct NooksiProgress: View {
 }
 
 struct NooksiSegments<Value: Hashable>: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var namespace
     let values: [Value]
     @Binding var selection: Value
     let title: (Value) -> String
 
     var body: some View {
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: 4) {
-                ForEach(values, id: \.self) { value in
-                    Button { selection = value } label: {
-                        Text(title(value)).font(NooksiTypography.font(size: 13, weight: .semibold))
-                            .lineLimit(1).padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 32)
-                            .foregroundStyle(Color.primary.opacity(selection == value ? 1 : 0.82))
-                            .background {
-                                if selection == value {
-                                    if reduceTransparency {
-                                        RoundedRectangle(cornerRadius: PremiumDesignTokens.controlRadius, style: .continuous)
-                                            .fill(Color.primary.opacity(0.14))
-                                    } else {
-                                        Color.clear.glassEffect(
-                                            NooksiControlTokens.controlGlass(for: .navigation, contrast: contrast),
-                                            in: RoundedRectangle(cornerRadius: PremiumDesignTokens.controlRadius, style: .continuous)
-                                        )
-                                    }
-                                }
+        HStack(spacing: 2) {
+            ForEach(values, id: \.self) { value in
+                Button { selection = value } label: {
+                    Text(title(value)).font(NooksiTypography.font(size: 12, weight: .semibold))
+                        .lineLimit(1).padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 24)
+                        .foregroundStyle(Color.primary.opacity(selection == value ? 1 : 0.62))
+                        .background {
+                            if selection == value {
+                                Capsule().fill(Color.primary.opacity(0.16))
+                                    .matchedGeometryEffect(id: "selection", in: namespace)
                             }
-                    }.buttonStyle(PremiumPressButtonStyle())
-                        .accessibilityAddTraits(selection == value ? .isSelected : [])
+                        }
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }
-        .padding(4)
-        .nooksiGlassSurface(cornerRadius: 12, strength: 0.04)
-    }
-}
-
-struct NooksiGlassSurface: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    let cornerRadius: CGFloat
-    let strength: Double
-
-    func body(content: Content) -> some View {
-        if reduceTransparency {
-            content
-                .background(
-                    Color(nsColor: .windowBackgroundColor).opacity(contrast == .increased ? 0.98 : 0.94),
-                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                )
-        } else {
-            content
-                .glassEffect(
-                    NooksiControlTokens.surfaceGlass(contrast: contrast, strength: strength),
-                    in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                )
-        }
+        .padding(2)
+        .background(Color.primary.opacity(0.07), in: Capsule())
+        .animation(reduceMotion ? nil : NooksiMotion.container, value: selection)
     }
 }
 
 extension View {
-    func nooksiGlassSurface(cornerRadius: CGFloat = PremiumDesignTokens.glassRadius, strength: Double = 0.08) -> some View {
-        modifier(NooksiGlassSurface(cornerRadius: cornerRadius, strength: strength))
+    func nooksiSurface(cornerRadius: CGFloat = PremiumDesignTokens.cardRadius) -> some View {
+        background(PremiumDesignTokens.surface2, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+/// A thin slider that thickens under the pointer, in the colour of the cover.
+struct NooksiSlider: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let value: Double
+    var tint: Color = PremiumDesignTokens.interactive
+    let label: String
+    /// Called with `isFinal == true` when the pointer is released.
+    let changed: (_ value: Double, _ isFinal: Bool) -> Void
+    @State private var hovering = false
+    @State private var isDragging = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let isActive = isEnabled && (hovering || isDragging)
+            Capsule()
+                .fill(Color.white.opacity(0.17))
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(tint).frame(width: width * min(max(value, 0), 1))
+                }
+                .clipShape(Capsule())
+                .frame(height: isActive ? 8 : 5)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            isDragging = true
+                            changed(min(max(gesture.location.x / width, 0), 1), false)
+                        }
+                        .onEnded { gesture in
+                            isDragging = false
+                            changed(min(max(gesture.location.x / width, 0), 1), true)
+                        }
+                )
+                .animation(reduceMotion ? nil : NooksiMotion.press, value: isActive)
+        }
+        .frame(height: 16)
+        .onHover { hovering = $0 }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int(min(1, max(0, value)) * 100)) %")
+        .accessibilityAdjustableAction { direction in
+            let step = direction == .increment ? 0.05 : -0.05
+            changed(min(max(value + step, 0), 1), true)
+        }
+    }
+}
+
+/// Moving bars for playing media. Core Animation runs them in the window
+/// server, so they cost this app no processor time.
+struct EqualizerBars: NSViewRepresentable {
+    let color: Color
+    let isPlaying: Bool
+
+    func makeNSView(context: Context) -> EqualizerBarsView { EqualizerBarsView() }
+    func updateNSView(_ view: EqualizerBarsView, context: Context) {
+        view.update(
+            color: NSColor(color).cgColor,
+            isAnimating: isPlaying && !context.environment.accessibilityReduceMotion
+        )
+    }
+}
+
+final class EqualizerBarsView: NSView {
+    private static let levels: [[CGFloat]] = [
+        [0.35, 0.9, 0.5, 1.0, 0.35], [0.8, 0.4, 1.0, 0.55, 0.8],
+        [0.5, 1.0, 0.35, 0.75, 0.5], [0.9, 0.55, 0.8, 0.3, 0.9]
+    ]
+    private static let durations: [CFTimeInterval] = [1.05, 0.9, 1.2, 0.98]
+    private let bars = (0..<4).map { _ in CALayer() }
+    private var isAnimating = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        bars.forEach { layer?.addSublayer($0) }
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func update(color: CGColor, isAnimating: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bars.forEach { $0.backgroundColor = color }
+        CATransaction.commit()
+        guard isAnimating != self.isAnimating else { return }
+        self.isAnimating = isAnimating
+        applyAnimations()
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let width: CGFloat = 2.5, gap: CGFloat = 2
+        let total = width * 4 + gap * 3
+        for (index, bar) in bars.enumerated() {
+            bar.bounds = CGRect(x: 0, y: 0, width: width, height: bounds.height)
+            bar.position = CGPoint(x: bounds.midX - total / 2 + width / 2 + CGFloat(index) * (width + gap), y: bounds.midY)
+            bar.cornerRadius = width / 2
+            if !isAnimating { bar.transform = CATransform3DMakeScale(1, 0.28, 1) }
+        }
+        CATransaction.commit()
+    }
+
+    // Layers lose their animations when the window is ordered out.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { applyAnimations() }
+    }
+
+    private func applyAnimations() {
+        for (index, bar) in bars.enumerated() {
+            bar.removeAnimation(forKey: "level")
+            bar.transform = CATransform3DMakeScale(1, 0.28, 1)
+            guard isAnimating else { continue }
+            let animation = CAKeyframeAnimation(keyPath: "transform.scale.y")
+            animation.values = Self.levels[index]
+            animation.duration = Self.durations[index]
+            animation.repeatCount = .infinity
+            animation.calculationMode = .cubic
+            animation.isRemovedOnCompletion = false
+            bar.add(animation, forKey: "level")
+        }
     }
 }
 
@@ -454,7 +542,7 @@ struct ArtworkPalette: Equatable, Sendable {
     let green: Double
     let blue: Double
 
-    static let fallback = ArtworkPalette(red: 0.58, green: 0.62, blue: 0.70)
+    static let fallback = ArtworkPalette(red: 0.86, green: 0.87, blue: 0.90)
     var color: Color { Color(red: red, green: green, blue: blue) }
 }
 
@@ -485,11 +573,11 @@ final class ArtworkPaletteResolver {
         color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         let constrainedSaturation: CGFloat = saturation < 0.04
             ? 0
-            : min(max(saturation, 0.18), 0.58)
+            : min(max(saturation, 0.22), 0.68)
         let output = NSColor(
             deviceHue: hue,
             saturation: constrainedSaturation,
-            brightness: min(max(brightness, 0.55), 0.78),
+            brightness: min(max(brightness, 0.74), 0.94),
             alpha: 1
         ).usingColorSpace(.deviceRGB) ?? color
         return ArtworkPalette(red: output.redComponent, green: output.greenComponent, blue: output.blueComponent)
@@ -535,5 +623,33 @@ final class ArtworkPaletteResolver {
         }
         guard weightTotal > 0 else { return nil }
         return constrained(red: red / weightTotal, green: green / weightTotal, blue: blue / weightTotal)
+    }
+}
+
+/// The decoded cover and its accent colour, resolved once per artwork.
+struct ResolvedArtwork {
+    var revision = ""
+    var image: NSImage?
+    var palette = ArtworkPalette.fallback
+
+    var aspectRatio: CGFloat {
+        guard let image, image.size.height > 0 else { return 1 }
+        return image.size.width / image.size.height
+    }
+
+    @MainActor
+    static func resolve(_ media: MediaSnapshot) -> Self {
+        guard let data = media.artworkData, let image = NSImage(data: data) else { return .init(revision: media.artworkRevision) }
+        return .init(
+            revision: media.artworkRevision, image: image,
+            palette: ArtworkPaletteResolver.shared.palette(for: media.artworkRevision, data: data)
+        )
+    }
+}
+
+extension MediaSnapshot {
+    var artworkRevision: String {
+        let identity = artworkIdentifier ?? [title, artist].joined(separator: "\u{1F}")
+        return "\(identity)|\(artworkData?.count ?? 0)"
     }
 }

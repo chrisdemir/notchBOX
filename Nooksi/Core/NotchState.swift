@@ -14,7 +14,6 @@ enum SystemActivityKind: String, Codable, Sendable {
 enum NotchState: Equatable, Sendable {
     case idle
     case glance(ActivityDescriptor)
-    case compact(NotchModule)
     case expanded(NotchModule)
 }
 
@@ -23,23 +22,22 @@ enum NotchEvent: Sendable {
     case hoverDelayElapsed
     case clicked
     case openExpanded(NotchModule)
-    case openCompact(NotchModule)
     case dismiss
     case outsideClicked
     case shortcut
     case dragChanged(Bool)
-    case dragExpansionElapsed
     case filesDropped(Int)
     case dropConfirmationElapsed
     case interactionChanged(Bool)
     case auxiliarySurfaceChanged(Bool)
     case pinToggled
-    case mediaAvailabilityChanged(Bool)
     case activity(ActivityDescriptor)
     case autoClose
     case selectModule(NotchModule)
 }
 
+/// The single source of truth for what the island shows. While idle,
+/// `isHovering` alone makes the island grow slightly; dwelling opens it.
 struct NotchStateReducer: Sendable {
     private(set) var state: NotchState = .idle
     private(set) var isHovering = false
@@ -47,25 +45,20 @@ struct NotchStateReducer: Sendable {
     private(set) var isInteracting = false
     private(set) var isAuxiliarySurfacePresented = false
     private(set) var isPinned = false
-    private(set) var hasControllableMedia = false
     private(set) var selectedModule: NotchModule = .media
-    private(set) var useCompactOnHover = false
     private var stateBeforeDrag: NotchState?
-    private var stateBeforeCalendarGlance: NotchState?
+    /// Set when the pointer left while something kept the island open. The
+    /// island then closes as soon as that interaction ends.
+    private var closesWhenReleased = false
     private var availableModules = NotchModule.allCases
-    private var manuallySelectedCompactModule: NotchModule?
-    private var isHoverPresentation = false
 
-    init(selectedModule: NotchModule = .media, useCompactOnHover: Bool = false) {
-        self.selectedModule = selectedModule
-        self.useCompactOnHover = useCompactOnHover
-    }
+    init(selectedModule: NotchModule = .media) { self.selectedModule = selectedModule }
+
     mutating func setPreferredModule(_ module: NotchModule) { selectedModule = module }
     mutating func setAvailableModules(_ modules: [NotchModule]) {
         availableModules = modules.isEmpty ? [.media] : modules
         if !availableModules.contains(selectedModule) { selectedModule = availableModules[0] }
     }
-    mutating func setUseCompactOnHover(_ enabled: Bool) { useCompactOnHover = enabled }
 
     var canCloseAutomatically: Bool {
         !isHovering && !isDragging && !isInteracting && !isAuxiliarySurfacePresented && !isPinned
@@ -75,80 +68,45 @@ struct NotchStateReducer: Sendable {
     mutating func reduce(_ event: NotchEvent) -> NotchState {
         switch event {
         case .hoverChanged(let inside):
+            let wasHovering = isHovering
             isHovering = inside
-            if !inside { manuallySelectedCompactModule = nil }
-            if !inside, canCloseAutomatically {
-                switch state {
-                case .compact:
-                    state = .idle
-                    isHoverPresentation = false
-                case .expanded where isHoverPresentation:
-                    state = .idle
-                    isHoverPresentation = false
-                default:
-                    break
-                }
-            }
+            if inside { closesWhenReleased = false; break }
+            guard wasHovering, case .expanded = state else { break }
+            if canCloseAutomatically { state = .idle }
+            else { closesWhenReleased = true }
 
         case .hoverDelayElapsed:
             guard isHovering, !isDragging else { break }
-            switch state {
-            case .idle, .glance:
-                isHoverPresentation = true
-                state = contextualHoverState
-            case .compact, .expanded:
-                break
-            }
+            if case .expanded = state { break }
+            state = .expanded(homeModule)
 
         case .clicked:
             guard !isDragging else { break }
-            switch state {
-            case .expanded:
-                if canCloseAutomatically {
-                    state = .idle
-                    isHoverPresentation = false
-                }
-            case .compact:
-                state = .expanded(selectedModule)
-            default:
-                isHoverPresentation = false
-                state = .expanded(selectedModule)
-            }
+            if case .expanded = state { break }
+            state = .expanded(homeModule)
 
-        case .openExpanded(let module):
+        case .openExpanded(let module), .selectModule(let module):
             guard !isDragging else { break }
-            isHoverPresentation = false
             selectedModule = module
-            manuallySelectedCompactModule = nil
             state = .expanded(module)
-
-        case .openCompact(let module):
-            guard isHovering, !isDragging else { break }
-            manuallySelectedCompactModule = module
-            isHoverPresentation = true
-            state = .compact(module)
 
         case .dismiss:
             guard !isDragging else { break }
             isPinned = false
             isInteracting = false
-            isHoverPresentation = false
+            closesWhenReleased = false
             state = .idle
 
         case .outsideClicked:
-            if canCloseAutomatically {
-                isHoverPresentation = false
-                state = .idle
-            }
+            if canCloseAutomatically { state = .idle }
 
         case .shortcut:
             guard !isDragging else { break }
             if case .expanded = state {
                 isPinned = false
-                isHoverPresentation = false
+                closesWhenReleased = false
                 state = .idle
             } else {
-                isHoverPresentation = false
                 state = .expanded(selectedModule)
             }
 
@@ -157,131 +115,60 @@ struct NotchStateReducer: Sendable {
                 guard !isDragging else { break }
                 stateBeforeDrag = state
                 isDragging = true
-                state = .compact(.shelf)
+                state = .expanded(.shelf)
             } else if isDragging {
                 isDragging = false
-                restoreStateAfterCancelledDrag()
+                if case .expanded = stateBeforeDrag, isPinned || isHovering {
+                    state = stateBeforeDrag ?? .idle
+                } else {
+                    state = .idle
+                }
                 stateBeforeDrag = nil
             }
-
-        case .dragExpansionElapsed:
-            if isDragging { state = .expanded(.shelf) }
 
         case .filesDropped(let count):
             isDragging = false
             isPinned = false
-            manuallySelectedCompactModule = nil
             stateBeforeDrag = nil
-            isHoverPresentation = false
             state = .glance(.shelf(count: count))
 
         case .dropConfirmationElapsed:
-            isHoverPresentation = false
-            state = hasControllableMedia ? .compact(.media) : .idle
+            if case .glance(let activity) = state, activity.kind == .shelf { state = .idle }
 
         case .interactionChanged(let active):
             isInteracting = active
-            if !active, isHoverPresentation, canCloseAutomatically {
-                state = .idle
-                isHoverPresentation = false
-            }
+            closeIfReleased()
 
         case .auxiliarySurfaceChanged(let presented):
             isAuxiliarySurfacePresented = presented
-            if !presented, isHoverPresentation, canCloseAutomatically {
-                state = .idle
-                isHoverPresentation = false
-            }
+            closeIfReleased()
 
         case .pinToggled:
             if case .expanded = state { isPinned.toggle() }
 
-        case .mediaAvailabilityChanged(let available):
-            hasControllableMedia = available
-            if isHovering, !isDragging, case .compact = state {
-                state = .compact(manuallySelectedCompactModule ?? contextualCompactModule)
-            }
-
         case .activity(let activity):
-            // Passive media metadata and system-volume changes update their
-            // models in the background, but never change presentation state.
-            if activity.kind == .media || activity.id == "system.volume" || activity.id == "system.mute" {
-                break
-            }
-            if activity.kind == .calendar {
-                guard canCloseAutomatically else { break }
-                if case .expanded = state { break }
-                if case .glance = state { break }
-                stateBeforeCalendarGlance = state
-            }
-            guard !isDragging else { break }
+            // Media metadata and volume have their own quiet presentation in
+            // the idle island and never change the state.
+            if activity.kind == .media || activity.id == "system.volume" || activity.id == "system.mute" { break }
+            // Never pull the surface away from under the pointer.
+            guard canCloseAutomatically else { break }
             if case .expanded = state { break }
-            if isHovering, hasControllableMedia {
-                if let manuallySelectedCompactModule {
-                    state = .compact(manuallySelectedCompactModule)
-                } else {
-                    state = useCompactOnHover ? .compact(.media) : .expanded(.media)
-                }
-                isHoverPresentation = true
-                break
-            }
-            isHoverPresentation = false
+            if activity.kind == .calendar, case .glance = state { break }
             state = .glance(activity)
 
         case .autoClose:
-            if canCloseAutomatically {
-                isHoverPresentation = false
-                if case .glance(let activity) = state, activity.kind == .calendar {
-                    state = stateBeforeCalendarGlance ?? .idle
-                } else { state = .idle }
-                stateBeforeCalendarGlance = nil
-            }
-
-        case .selectModule(let module):
-            guard !isDragging else { break }
-            selectedModule = module
-            state = .expanded(module)
+            if canCloseAutomatically { state = .idle }
         }
         return state
     }
 
-    private var contextualCompactModule: NotchModule {
-        if hasControllableMedia, availableModules.contains(.media) { return .media }
-        if availableModules.contains(.shelf) { return .shelf }
-        return availableModules.contains(selectedModule) ? selectedModule : availableModules[0]
+    private var homeModule: NotchModule {
+        availableModules.contains(.media) ? .media : selectedModule
     }
 
-    private var contextualHoverState: NotchState {
-        useCompactOnHover
-            ? .compact(contextualCompactModule)
-            : .expanded(contextualCompactModule)
-    }
-
-    private mutating func restoreStateAfterCancelledDrag() {
-        if let stateBeforeDrag {
-            switch stateBeforeDrag {
-            case .expanded:
-                if isHoverPresentation, canCloseAutomatically {
-                    state = .idle
-                    isHoverPresentation = false
-                } else {
-                    state = stateBeforeDrag
-                }
-                return
-            case .compact(let module):
-                state = isHovering ? .compact(module) : .idle
-                if !isHovering { isHoverPresentation = false }
-                return
-            default:
-                break
-            }
-        }
-        if isHovering {
-            state = contextualHoverState
-            isHoverPresentation = true
-        } else {
-            state = .idle
-            isHoverPresentation = false
-        }
+    private mutating func closeIfReleased() {
+        guard closesWhenReleased, canCloseAutomatically else { return }
+        closesWhenReleased = false
+        if case .expanded = state { state = .idle }
     }
 }

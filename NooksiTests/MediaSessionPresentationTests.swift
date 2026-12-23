@@ -49,38 +49,33 @@ struct MediaSessionPresentationTests {
         #expect(session.phase == .playing)
     }
 
-    @Test func pauseRemainsVisibleForFifteenSecondsWithoutExtendingOnRefresh() {
-        var session = MediaSessionPresentation()
-        let playing = snapshot(title: "Song", playing: true)
-        let paused = snapshot(title: "Song", playing: false)
-        let pausedAt = start.addingTimeInterval(1)
-        let deadline = pausedAt.addingTimeInterval(MediaSessionPresentation.pauseGraceInterval)
-
-        session.receive(playing, now: start)
-        session.send(.playPause, now: pausedAt)
-        session.receive(paused, now: start.addingTimeInterval(10))
-
-        #expect(session.snapshot.title == "Song")
-        #expect(!session.snapshot.isPlaying)
-        #expect(session.expirationDate == deadline)
-
-        session.expire(at: deadline.addingTimeInterval(-0.01))
-        #expect(session.snapshot.title == "Song")
-        session.expire(at: deadline)
-        #expect(session.snapshot == .empty)
-        #expect(session.phase == .inactive)
-    }
-
-    @Test func resumingWithinGraceCancelsExpiration() {
+    @Test func pausedMediaStaysAsLongAsItsPlayerReportsIt() {
         var session = MediaSessionPresentation()
         session.receive(snapshot(title: "Song", playing: true), now: start)
         session.send(.playPause, now: start.addingTimeInterval(1))
-        session.send(.playPause, now: start.addingTimeInterval(5))
-
-        #expect(session.phase == .playing)
+        session.receive(snapshot(title: "Song", playing: false), now: start.addingTimeInterval(10))
         #expect(session.expirationDate == nil)
-        session.expire(at: start.addingTimeInterval(60))
+        #expect(session.pausedSince == start.addingTimeInterval(1))
+
+        session.expire(at: start.addingTimeInterval(7_200))
         #expect(session.snapshot.title == "Song")
+        #expect(!session.snapshot.isPlaying)
+    }
+
+    @Test func alreadyPausedPlayerIsShownOnLaunch() {
+        var session = MediaSessionPresentation()
+        session.receive(snapshot(title: "Song", playing: false), now: start)
+        #expect(session.snapshot.title == "Song")
+        #expect(session.pausedSince == start)
+    }
+
+    @Test func resumingAfterALongPauseWorks() {
+        var session = MediaSessionPresentation()
+        session.receive(snapshot(title: "Song", playing: true), now: start)
+        session.send(.playPause, now: start.addingTimeInterval(1))
+        session.send(.playPause, now: start.addingTimeInterval(3_600))
+        #expect(session.phase == .playing)
+        #expect(session.pausedSince == nil)
         #expect(session.snapshot.isPlaying)
     }
 
@@ -98,18 +93,13 @@ struct MediaSessionPresentationTests {
         #expect(session.snapshot.title == "Song")
     }
 
-    @Test func metadataLossAndClosedPlayerExpireAfterGrace() {
+    @Test func closedPlayerDisappearsAfterAShortGrace() throws {
         var session = MediaSessionPresentation()
         session.receive(snapshot(title: "Song", playing: true), now: start)
         session.receive(.empty, now: start.addingTimeInterval(1))
-        let deadline = try! #require(session.expirationDate)
-
+        let deadline = try #require(session.expirationDate)
         #expect(session.snapshot.title == "Song")
-        #expect(!session.snapshot.isPlaying)
         session.expire(at: deadline)
-        #expect(session.snapshot == .empty)
-
-        session.receive(snapshot(title: "Song", playing: false), now: deadline.addingTimeInterval(1))
         #expect(session.snapshot == .empty)
         #expect(session.phase == .inactive)
     }

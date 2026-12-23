@@ -69,10 +69,9 @@ struct MediaSnapshot: Equatable, Sendable {
     static let empty = MediaSnapshot()
     var progress: Double { duration > 0 ? min(max(elapsed / duration, 0), 1) : 0 }
 
-    func progress(at date: Date) -> Double {
-        guard duration > 0 else { return 0 }
+    func elapsed(at date: Date) -> TimeInterval {
         let current = elapsed + (isPlaying ? max(0, date.timeIntervalSince(observedAt)) : 0)
-        return min(max(current / duration, 0), 1)
+        return duration > 0 ? min(max(current, 0), duration) : max(current, 0)
     }
 
     var playbackIdentifier: String {
@@ -81,82 +80,62 @@ struct MediaSnapshot: Equatable, Sendable {
     }
 }
 
-/// Keeps the presentation stable while external players briefly drop or pause
-/// their now-playing metadata. The provider snapshots remain untouched; only
-/// the snapshot exposed to the UI is buffered here.
+/// Keeps the presentation stable while players briefly drop their metadata,
+/// for example between two videos. Paused media stays for as long as its player
+/// reports it, so play is always one click away.
 struct MediaSessionPresentation: Equatable, Sendable {
     enum Phase: Equatable, Sendable {
         case inactive
         case playing
+        case paused(since: Date)
         case transitioning(until: Date)
-        case pausedGrace(until: Date)
+        case metadataLost(until: Date)
     }
 
-    static let pauseGraceInterval: TimeInterval = 15
+    static let metadataGraceInterval: TimeInterval = 4
     static let trackTransitionInterval: TimeInterval = 2.5
     private(set) var snapshot = MediaSnapshot.empty
     private(set) var phase = Phase.inactive
 
     var expirationDate: Date? {
         switch phase {
-        case .transitioning(let until), .pausedGrace(let until): until
-        case .inactive, .playing: nil
+        case .transitioning(let until), .metadataLost(let until): until
+        case .inactive, .playing, .paused: nil
         }
     }
 
+    var pausedSince: Date? {
+        if case .paused(let since) = phase { return since }
+        return nil
+    }
+
     mutating func receive(_ incoming: MediaSnapshot, now: Date = Date()) {
-        if incoming.isPlaying, !incoming.title.isEmpty {
-            snapshot = retainingPresentationMetadata(from: incoming)
-            phase = .playing
-            return
-        }
-
-        guard !snapshot.title.isEmpty else {
-            // A player that was already paused when nooksi started is not an
-            // active session and must not repeatedly reappear every refresh.
-            snapshot = .empty
-            phase = .inactive
-            return
-        }
-
-        if case .transitioning(let until) = phase, now < until {
-            guard !incoming.title.isEmpty,
-                  incoming.playbackIdentifier != snapshot.playbackIdentifier else {
-                return
+        if incoming.title.isEmpty {
+            switch phase {
+            case .inactive, .transitioning, .metadataLost: return
+            case .playing, .paused: phase = .metadataLost(until: now.addingTimeInterval(Self.metadataGraceInterval))
             }
-            snapshot = retainingPresentationMetadata(from: incoming)
-            phase = .pausedGrace(until: now.addingTimeInterval(Self.pauseGraceInterval))
             return
         }
+        // Right after "next", players repeat the old item as paused.
+        if case .transitioning(let until) = phase, now < until, !incoming.isPlaying,
+           incoming.playbackIdentifier == snapshot.playbackIdentifier { return }
 
-        if !incoming.title.isEmpty {
-            let itemChanged = incoming.playbackIdentifier != snapshot.playbackIdentifier
-            snapshot = retainingPresentationMetadata(from: incoming)
-            if itemChanged {
-                phase = .pausedGrace(until: now.addingTimeInterval(Self.pauseGraceInterval))
-            } else if case .pausedGrace = phase {
-                // Repeated paused snapshots must not extend the grace period.
-            } else {
-                phase = .pausedGrace(until: now.addingTimeInterval(Self.pauseGraceInterval))
-            }
-        } else if case .pausedGrace = phase {
-            // A temporary metadata gap shares the already-running deadline.
-        } else {
-            snapshot.isPlaying = false
-            snapshot.observedAt = now
-            phase = .pausedGrace(until: now.addingTimeInterval(Self.pauseGraceInterval))
-        }
+        let isSameItem = incoming.playbackIdentifier == snapshot.playbackIdentifier
+        snapshot = retainingPresentationMetadata(from: incoming)
+        if incoming.isPlaying { phase = .playing }
+        else if case .paused = phase, isSameItem { }
+        else { phase = .paused(since: now) }
     }
 
     mutating func send(_ command: MediaCommand, now: Date = Date()) {
         guard !snapshot.title.isEmpty else { return }
         switch command {
         case .playPause:
+            snapshot.elapsed = snapshot.elapsed(at: now)
             snapshot.isPlaying.toggle()
             snapshot.observedAt = now
-            phase = snapshot.isPlaying
-                ? .playing
-                : .pausedGrace(until: now.addingTimeInterval(Self.pauseGraceInterval))
+            phase = snapshot.isPlaying ? .playing : .paused(since: now)
         case .previous, .next:
             phase = .transitioning(until: now.addingTimeInterval(Self.trackTransitionInterval))
         case .seek(let seconds):
@@ -170,26 +149,24 @@ struct MediaSessionPresentation: Equatable, Sendable {
     mutating func expire(at now: Date = Date()) {
         switch phase {
         case .transitioning(let until) where now >= until:
-            snapshot.isPlaying = false
-            snapshot.observedAt = now
-            phase = .pausedGrace(until: now.addingTimeInterval(Self.pauseGraceInterval))
-        case .pausedGrace(let until) where now >= until:
+            phase = snapshot.isPlaying ? .playing : .paused(since: now)
+        case .metadataLost(let until) where now >= until:
             snapshot = .empty
             phase = .inactive
-        case .inactive, .playing, .transitioning, .pausedGrace:
-            break
+        default: break
         }
     }
 
     private func retainingPresentationMetadata(from incoming: MediaSnapshot) -> MediaSnapshot {
-        guard incoming.title.localizedCaseInsensitiveCompare(snapshot.title) == .orderedSame else {
-            return incoming
-        }
+        guard incoming.title.localizedCaseInsensitiveCompare(snapshot.title) == .orderedSame,
+              incoming.artist.isEmpty || snapshot.artist.isEmpty || incoming.artist == snapshot.artist else { return incoming }
         var merged = incoming
         if merged.artist.isEmpty { merged.artist = snapshot.artist }
         if merged.source.isEmpty { merged.source = snapshot.source }
-        if merged.artworkData == nil { merged.artworkData = snapshot.artworkData }
-        if merged.artworkIdentifier == nil { merged.artworkIdentifier = snapshot.artworkIdentifier }
+        if merged.artworkData == nil {
+            merged.artworkData = snapshot.artworkData
+            merged.artworkIdentifier = snapshot.artworkIdentifier
+        }
         return merged
     }
 }

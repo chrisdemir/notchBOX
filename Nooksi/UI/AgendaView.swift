@@ -4,19 +4,17 @@ import SwiftUI
 struct AgendaView: View {
     @ObservedObject private var service: CalendarService
     @ObservedObject private var settings: AppSettingsStore
-    let expanded: Bool
     @State private var selectedDay = Date()
     @State private var now = Date()
     private let ticker = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
-    init(model: AppModel, expanded: Bool) {
-        self.init(service: model.calendar, settings: model.settings, expanded: expanded)
+    init(model: AppModel) {
+        self.init(service: model.calendar, settings: model.settings)
     }
 
-    init(service: CalendarService, settings: AppSettingsStore, expanded: Bool) {
+    init(service: CalendarService, settings: AppSettingsStore) {
         _service = ObservedObject(wrappedValue: service)
         _settings = ObservedObject(wrappedValue: settings)
-        self.expanded = expanded
     }
 
     var body: some View {
@@ -28,7 +26,6 @@ struct AgendaView: View {
                     Button("Erneut versuchen") { service.refresh() }.buttonStyle(PrimaryButtonStyle())
                 }
             }
-            else if !expanded { compact }
             else { agenda }
         }
         .font(NooksiTypography.content(size: 14))
@@ -44,10 +41,7 @@ struct AgendaView: View {
 
     private var permissionState: some View {
         VStack(spacing: 12) {
-            if expanded {
-                ModuleGlyph(module: .agenda).frame(width: 28, height: 28)
-                Text("Dein Tag. Im Blick.").font(NooksiTypography.font(size: 22, weight: .bold))
-            }
+            Text("Dein Tag. Im Blick.").font(NooksiTypography.font(size: 20, weight: .semibold))
             Text(service.access == .restricted ? "Kalenderzugriff ist eingeschränkt." : "Verbinde deine macOS-Kalender mit nooksi.")
                 .multilineTextAlignment(.center)
             Button(service.access == .notDetermined ? "Kalender verbinden" : "Kalenderfreigabe öffnen") {
@@ -57,26 +51,17 @@ struct AgendaView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var compact: some View {
-        Group {
-            if let event = AgendaLogic.next(service.events, now: now) { eventRow(event) }
-            else { Label("Keine anstehenden Termine", systemImage: "calendar.badge.checkmark") }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     private var agenda: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { rangePicker.frame(width: 260); Spacer(minLength: 0); periodControls }
-                VStack(spacing: 8) { rangePicker; HStack { Spacer(); periodControls } }
-            }
-            HStack {
-                Text(selectedDay.formatted(.dateTime.month(.wide).year())).font(NooksiTypography.font(size: 20, weight: .bold))
-                Spacer()
+            HStack(spacing: 10) {
+                Text(selectedDay.formatted(.dateTime.month(.wide).year())).font(NooksiTypography.font(size: 16, weight: .semibold))
+                Spacer(minLength: 4)
+                rangePicker.frame(width: 190)
+                periodControls
                 Button { service.openCalendar() } label: {
                     NooksiSymbol(name: "arrow.up.forward.square", role: .tertiary, compact: true)
                 }
-                .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
+                .buttonStyle(NooksiIconButtonStyle(role: .tertiary, compact: true))
                 .help("Kalender öffnen")
             }
             ScrollView {
@@ -108,22 +93,21 @@ struct AgendaView: View {
     }
 
     private var periodControls: some View {
-        GlassEffectContainer(spacing: NooksiControlTokens.compactControlSpacing) {
+        Group {
             HStack(spacing: NooksiControlTokens.compactControlSpacing) {
                 Button { navigate(-1) } label: {
                     NooksiSymbol(name: "chevron.left", role: .tertiary, compact: true)
                 }
-                .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
+                .buttonStyle(NooksiIconButtonStyle(role: .tertiary, compact: true))
                 .accessibilityLabel("Vorheriger Zeitraum")
 
                 Button("Heute") { selectedDay = now }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                    .buttonStyle(NooksiPillButtonStyle())
 
                 Button { navigate(1) } label: {
                     NooksiSymbol(name: "chevron.right", role: .tertiary, compact: true)
                 }
-                .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
+                .buttonStyle(NooksiIconButtonStyle(role: .tertiary, compact: true))
                 .accessibilityLabel("Nächster Zeitraum")
             }
         }
@@ -180,27 +164,22 @@ struct AgendaView: View {
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 2).fill(color(event.color)).frame(width: 4)
             VStack(alignment: .leading, spacing: 4) {
-                Text(event.title).font(NooksiTypography.content(size: 15, weight: .semibold)).lineLimit(2)
+                Text(event.title).font(NooksiTypography.content(size: 14, weight: .semibold)).lineLimit(1)
                 Text(event.isAllDay ? String(localized: "Ganztägig") : event.start.formatted(date: .omitted, time: .shortened) + " – " + event.end.formatted(date: .omitted, time: .shortened))
                     .font(NooksiTypography.content(size: 12))
                     .foregroundStyle(PremiumDesignTokens.secondary)
-                if !expanded, event.start > now { Text(String(format: String(localized: "In %lld Minuten"), max(1, Int(ceil(event.start.timeIntervalSince(now) / 60))))) }
-                if expanded { Text(event.calendarName).font(NooksiTypography.content(size: 11)).foregroundStyle(PremiumDesignTokens.secondary) }
+                Text(event.calendarName).font(NooksiTypography.content(size: 11)).foregroundStyle(PremiumDesignTokens.secondary)
             }
             Spacer(minLength: 0)
             if let url = event.meetingURL {
                 Button("Beitreten") { NSWorkspace.shared.open(url) }.buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .background(PremiumDesignTokens.surface1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(PremiumDesignTokens.hairline, lineWidth: 0.5)
-        }
     }
 
-    private func color(_ rgb: [Double]) -> Color { rgb.count >= 3 ? Color(red: rgb[0], green: rgb[1], blue: rgb[2]) : PremiumDesignTokens.interactive }
+    private func color(_ rgb: [Double]) -> Color { Color(rgb: rgb) }
     private func navigate(_ direction: Int) {
         let unit: Calendar.Component = settings.agenda.range == .month ? .month : settings.agenda.range == .week ? .weekOfYear : .day
         if let date = Calendar.current.date(byAdding: unit, value: direction, to: selectedDay) { selectedDay = date }

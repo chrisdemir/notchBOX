@@ -266,8 +266,7 @@ private final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openSettings() {
-        NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        model.openSettingsAction?()
     }
 
     @objc private func startTimer(_ sender: NSMenuItem) {

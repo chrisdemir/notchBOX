@@ -1,578 +1,265 @@
 import AppKit
 import SwiftUI
 
+/// The home view: what is playing, or a calm overview of the day, always with
+/// the next event and the weather in the last row.
 struct MediaView: View {
     @ObservedObject var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let expanded: Bool
-    let namespace: Namespace.ID
-    let layout: NotchLayoutMetrics
-
-    @State private var seekValue: Double?
-    @State private var artworkPalette = ArtworkPalette.fallback
-    @State private var searchQuery = ""
-    @FocusState private var isSearchFocused: Bool
+    let artwork: ResolvedArtwork
 
     var body: some View {
-        Group {
-            if model.media.title.isEmpty {
-                emptyState
-            } else if expanded {
-                expandedPlayer
-            } else {
-                compactPlayer
+        VStack(spacing: 12) {
+            Group {
+                if model.media.title.isEmpty { MediaStarterView(model: model) }
+                else { PlayerView(model: model, artwork: artwork) }
             }
-        }
-        .task(id: artworkRevision) {
-            let palette = ArtworkPaletteResolver.shared.palette(
-                for: artworkRevision,
-                data: model.media.artworkData
-            )
-            if reduceMotion {
-                artworkPalette = palette
-            } else {
-                withAnimation(NooksiMotion.crossfade) { artworkPalette = palette }
-            }
-        }
-        .task(id: model.mediaSearchFocusRequest) {
-            guard let request = model.mediaSearchFocusRequest,
-                  expanded,
-                  model.media.title.isEmpty,
-                  model.hasCompletedInitialMediaLookup else { return }
-            await Task.yield()
-            isSearchFocused = true
-            model.consumeMediaSearchFocusRequest(request)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            TodayLine(model: model)
         }
     }
+}
 
-    private var emptyState: some View {
-        Group {
-            if !model.hasCompletedInitialMediaLookup {
-                loadingState
-            } else if expanded {
-                expandedStarter
-            } else {
-                compactStarter
-            }
-        }
-        .foregroundStyle(PremiumDesignTokens.text)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
-    }
+private struct PlayerView: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let artwork: ResolvedArtwork
+    @State private var seekPosition: Double?
+    @State private var draftVolume: Double?
 
-    private var loadingState: some View {
-        VStack(spacing: 7) {
-            Spacer(minLength: 0)
-            ProgressView()
-                .controlSize(.small)
-                .tint(PremiumDesignTokens.interactive)
-            Text("Medien werden gesucht …")
-                .font(NooksiTypography.content(size: expanded ? 14 : 12, weight: .semibold))
-            Spacer(minLength: 0)
-        }
-    }
+    private var media: MediaSnapshot { model.media }
+    private var tint: Color { artwork.palette.color }
 
-    private var expandedStarter: some View {
-        VStack(spacing: layout.layoutClass == .narrow ? 7 : 9) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Etwas abspielen")
-                        .font(NooksiTypography.content(size: 15, weight: .semibold))
-                    Text("Suche auf YouTube oder öffne deine Musik-App.")
-                        .font(NooksiTypography.content(size: 10.5))
-                        .foregroundStyle(PremiumDesignTokens.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                sourcePill
-            }
-
-            mediaSearchField
-
-            HStack(spacing: 7) {
-                GlassEffectContainer(spacing: 7) {
-                    HStack(spacing: 7) {
-                        launchAction("Spotify öffnen", symbol: "music.note") {
-                            model.openMediaDestination(.spotify)
-                        }
-                        launchAction("Music öffnen", symbol: "music.quarternote.3") {
-                            model.openMediaDestination(.music)
-                        }
-                    }
-                }
-                Spacer(minLength: 4)
-                launcherIcon("arrow.clockwise", label: "Medien erneut suchen") {
-                    model.mediaHub.refresh()
+    var body: some View {
+        GeometryReader { proxy in
+            HStack(spacing: 18) {
+                CoverView(artwork: artwork, cornerRadius: 12)
+                    // Video thumbnails keep their wide format.
+                    .frame(width: proxy.size.height * min(max(artwork.aspectRatio, 1), 1.55), height: proxy.size.height)
+                    .shadow(color: tint.opacity(0.28), radius: 14, y: 3)
+                    .scaleEffect(media.isPlaying || reduceMotion ? 1 : 0.95)
+                    .animation(reduceMotion ? nil : NooksiMotion.container, value: media.isPlaying)
+                VStack(alignment: .leading, spacing: 0) {
+                    titles
+                    Spacer(minLength: 4)
+                    timeline
+                    Spacer(minLength: 4)
+                    controls
                 }
             }
         }
-        .padding(.horizontal, layout.layoutClass == .narrow ? 10 : 12)
-        .padding(.vertical, layout.layoutClass == .narrow ? 8 : 10)
-        .nooksiGlassSurface(
-            cornerRadius: layout.layoutClass == .narrow ? 14 : PremiumDesignTokens.glassRadius,
-            strength: model.settings.displaySettings.materialStrength
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
-    private var compactStarter: some View {
-        HStack(spacing: 9) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("Bereit für Musik")
-                        .font(NooksiTypography.content(size: 12.5, weight: .semibold))
-                        .lineLimit(1)
-                    sourcePill
-                }
-                Text("Spotify öffnen oder YouTube durchsuchen")
-                    .font(NooksiTypography.content(size: 9.5))
-                    .foregroundStyle(PremiumDesignTokens.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            GlassEffectContainer(spacing: 5) {
-                HStack(spacing: 5) {
-                    launcherIcon("music.note", label: "Spotify öffnen") {
-                        model.openMediaDestination(.spotify)
-                    }
-                    launcherIcon("magnifyingglass", label: "YouTube durchsuchen") {
-                        model.presentMediaSearch()
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, layout.layoutClass == .narrow ? 9 : 11)
-        .padding(.vertical, 9)
-        .nooksiGlassSurface(
-            cornerRadius: 14,
-            strength: model.settings.displaySettings.materialStrength
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    }
-
-    private var mediaSearchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .medium))
+    private var titles: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(media.title)
+                .font(NooksiTypography.font(size: 16, weight: .semibold))
+                .lineLimit(1)
+                .help(media.title)
+            Text([media.artist, media.source].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(NooksiTypography.content(size: 12.5))
                 .foregroundStyle(PremiumDesignTokens.secondary)
-                .accessibilityHidden(true)
+                .lineLimit(1)
+        }
+        .contentTransition(.opacity)
+        .animation(reduceMotion ? nil : NooksiMotion.content, value: media.playbackIdentifier)
+    }
 
-            TextField("YouTube durchsuchen", text: $searchQuery)
-                .textFieldStyle(.plain)
-                .font(NooksiTypography.content(size: 12))
-                .focused($isSearchFocused)
-                .onSubmit(submitYouTubeSearch)
-
-            Button(action: submitYouTubeSearch) {
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Circle())
+    private var timeline: some View {
+        TimelineView(.periodic(from: .now, by: media.isPlaying ? 0.5 : 60)) { context in
+            let elapsed = seekPosition ?? media.elapsed(at: context.date)
+            HStack(spacing: 9) {
+                Text(MediaTimeFormatter.string(elapsed)).frame(minWidth: 34, alignment: .leading)
+                NooksiSlider(
+                    value: media.duration > 0 ? elapsed / media.duration : 0,
+                    tint: tint,
+                    label: String(localized: "Wiedergabeposition")
+                ) { value, isFinal in
+                    let position = value * media.duration
+                    if isFinal {
+                        model.mediaCommand(.seek(position))
+                        seekPosition = nil
+                    } else {
+                        seekPosition = position
+                    }
+                }
+                .disabled(media.duration <= 0 || !media.capabilities.contains(.seek))
+                Text(media.duration > 0 ? "−" + MediaTimeFormatter.string(max(0, media.duration - elapsed)) : "Live")
+                    .frame(minWidth: 34, alignment: .trailing)
             }
-            .buttonStyle(.plain)
+            .font(NooksiTypography.font(size: 11, weight: .medium).monospacedDigit())
             .foregroundStyle(PremiumDesignTokens.secondary)
-            .help("Auf YouTube suchen")
-            .accessibilityLabel("Auf YouTube suchen")
-        }
-        .padding(.horizontal, 10)
-        .frame(height: layout.layoutClass == .narrow ? 32 : 34)
-        .background(PremiumDesignTokens.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(PremiumDesignTokens.hairline, lineWidth: 1)
         }
     }
 
-    private func launchAction(
-        _ title: LocalizedStringKey,
-        symbol: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(NooksiTypography.content(size: 10.5, weight: .medium))
-                .padding(.horizontal, 9)
-                .frame(height: 27)
+    private var controls: some View {
+        HStack(spacing: 4) {
+            transport("backward.end.fill", size: 15, command: .previous, label: "Vorheriger Titel")
+            transport(media.isPlaying ? "pause.fill" : "play.fill", size: 23, command: .playPause, label: media.isPlaying ? "Pause" : "Wiedergabe")
+            transport("forward.end.fill", size: 15, command: .next, label: "Nächster Titel")
+            Spacer(minLength: 10)
+            if model.settings.audio.isEnabled { volume }
         }
-        .buttonStyle(.glass)
-        .controlSize(.small)
+        .padding(.leading, -8)
     }
 
-    private func launcherIcon(
-        _ symbol: String,
-        label: LocalizedStringKey,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            NooksiSymbol(name: symbol, role: .tertiary, compact: true)
+    private func transport(_ symbol: String, size: CGFloat, command: MediaCommand, label: LocalizedStringKey) -> some View {
+        Button { model.mediaCommand(command) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
         }
-        .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
+        .buttonStyle(NooksiIconButtonStyle(role: .tertiary, diameter: 36))
+        .disabled(!media.capabilities.contains(command.capability))
         .help(label)
         .accessibilityLabel(label)
     }
 
-    private func submitYouTubeSearch() {
-        let query = searchQuery
-        searchQuery = ""
-        isSearchFocused = false
-        model.searchYouTube(query)
-    }
-
-    private var expandedPlayer: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: layout.layoutClass == .narrow ? 0 : 8)
-
-            VStack(spacing: 8) {
-                if layout.layoutClass == .narrow {
-                    HStack(spacing: 10) {
-                        metadataBlock(expanded: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .trailing, spacing: 4) {
-                            transportControls(compact: true)
-                            outputPicker
-                        }
-                    }
-                } else {
-                    HStack(spacing: layout.controlSpacing) {
-                        metadataBlock(expanded: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        transportControls(compact: false)
-
-                        GlassEffectContainer(spacing: NooksiControlTokens.controlSpacing) {
-                            HStack(spacing: NooksiControlTokens.controlSpacing) {
-                                MediaVolumeControl(
-                                    value: displayedVolume,
-                                    isMuted: model.media.capabilities.contains(.volume)
-                                        ? displayedVolume <= 0.001
-                                        : model.systemAudio.isMuted,
-                                    tint: artworkPalette.color,
-                                    setValue: setDisplayedVolume,
-                                    toggleMute: toggleDisplayedMute
-                                )
-                                outputPicker
-                            }
-                        }
-                    }
+    private var volume: some View {
+        let level = draftVolume ?? (model.systemAudio.isMuted ? 0 : model.systemVolume)
+        return HStack(spacing: 5) {
+            if model.settings.audio.showMute {
+                Button(action: model.toggleSystemMute) {
+                    Image(systemName: level <= 0.001 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: level)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PremiumDesignTokens.secondary)
                 }
-
-                expandedTimeline
-                    .matchedGeometryEffect(id: "media.progress", in: namespace)
+                .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
+                .help(model.systemAudio.isMuted ? "Ton einschalten" : "Stummschalten")
+                .accessibilityLabel(model.systemAudio.isMuted ? "Ton einschalten" : "Stummschalten")
             }
-            .padding(.horizontal, layout.layoutClass == .narrow ? 10 : 13)
-            .padding(.vertical, layout.layoutClass == .narrow ? 8 : 11)
-            .nooksiGlassSurface(
-                cornerRadius: layout.layoutClass == .narrow ? 14 : PremiumDesignTokens.glassRadius,
-                strength: model.settings.displaySettings.materialStrength
-            )
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .foregroundStyle(PremiumDesignTokens.text)
-    }
-
-    private var expandedTimeline: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
-            VStack(spacing: 2) {
-                Slider(
-                    value: Binding(
-                        get: { seekValue ?? displayedElapsed(at: context.date) },
-                        set: { seekValue = $0 }
-                    ),
-                    in: 0...max(model.media.duration, 1),
-                    onEditingChanged: { editing in
-                        if !editing, let value = seekValue {
-                            model.mediaCommand(.seek(value))
-                            seekValue = nil
-                        }
-                    }
-                )
-                .controlSize(.mini)
-                .tint(artworkPalette.color)
-                .disabled(!model.media.capabilities.contains(.seek) || model.media.duration <= 0)
-
-                HStack {
-                    Text(MediaTimeFormatter.string(seekValue ?? displayedElapsed(at: context.date)))
-                    Spacer()
-                    Text("−" + MediaTimeFormatter.string(max(0, model.media.duration - (seekValue ?? displayedElapsed(at: context.date)))))
-                }
-                .font(NooksiTypography.font(size: 9, weight: .regular, design: .monospaced))
-                .foregroundStyle(PremiumDesignTokens.tertiary)
+            NooksiSlider(value: level, tint: PremiumDesignTokens.text, label: String(localized: "Lautstärke")) { value, isFinal in
+                if model.systemAudio.isMuted, value > 0 { model.toggleSystemMute() }
+                draftVolume = isFinal ? nil : value
+                model.setSystemVolume(value)
             }
+            .frame(width: 84)
+            .disabled(!model.systemAudio.canSetVolume)
+            if model.settings.audio.showOutputPicker { outputPicker }
         }
     }
 
-    private var compactPlayer: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: layout.layoutClass == .narrow ? 8 : 12) {
-                metadataBlock(expanded: false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.send(.openExpanded(.media)) }
-
-                transportControls(compact: true)
-            }
-
-            TimelineView(.periodic(from: .now, by: 0.5)) { context in
-                NooksiProgress(
-                    value: model.media.progress(at: context.date),
-                    tint: artworkPalette.color
-                )
-            }
-            .matchedGeometryEffect(id: "media.progress", in: namespace)
-        }
-        .padding(.horizontal, layout.layoutClass == .narrow ? 9 : 11)
-        .padding(.vertical, 9)
-        .nooksiGlassSurface(
-            cornerRadius: 14,
-            strength: model.settings.displaySettings.materialStrength
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .foregroundStyle(PremiumDesignTokens.text)
-    }
-
-    private func metadataBlock(expanded: Bool) -> some View {
-        VStack(alignment: .leading, spacing: expanded ? 3 : 2) {
-            if expanded {
-                HStack(spacing: 7) {
-                    sourcePill
-                    if Date().timeIntervalSince(model.media.observedAt) > 15 {
-                        Label("Wird aktualisiert", systemImage: "arrow.triangle.2.circlepath")
-                            .font(NooksiTypography.content(size: 8, weight: .medium))
-                            .foregroundStyle(.orange.opacity(0.78))
-                    }
-                }
-            }
-
-            Text(mediaTitle)
-                .font(NooksiTypography.content(size: expanded ? 18 : 13, weight: .semibold))
-                .lineLimit(expanded ? 2 : 1)
-                .truncationMode(.tail)
-                .layoutPriority(2)
-                .contentTransition(.opacity)
-                .animation(reduceMotion ? nil : NooksiMotion.content, value: model.media.playbackIdentifier)
-                .matchedGeometryEffect(id: "media.title", in: namespace)
-
-            if !mediaSubtitle.isEmpty {
-                Text(mediaSubtitle)
-                    .font(NooksiTypography.content(size: expanded ? 11 : 10))
-                    .foregroundStyle(PremiumDesignTokens.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : NooksiMotion.content, value: model.media.playbackIdentifier)
-            }
-        }
-    }
-
-    private func transportControls(compact: Bool) -> some View {
-        GlassEffectContainer(spacing: compact ? NooksiControlTokens.compactControlSpacing : NooksiControlTokens.controlSpacing) {
-            HStack(spacing: compact ? NooksiControlTokens.compactControlSpacing : NooksiControlTokens.controlSpacing) {
-                mediaButton("backward.end.fill", .previous, prominent: false, compact: compact)
-                mediaButton(model.media.isPlaying ? "pause.fill" : "play.fill", .playPause, prominent: true, compact: compact)
-                mediaButton("forward.end.fill", .next, prominent: false, compact: compact)
-            }
-        }
-        .matchedGeometryEffect(id: "media.controls", in: namespace)
-    }
-
-    @ViewBuilder private var outputPicker: some View {
-        if model.settings.audio.showOutputPicker {
-            Menu {
-                ForEach(model.audioOutputDevices) { device in
-                    Button {
-                        model.selectAudioOutput(device.id)
-                    } label: {
-                        if device.id == model.systemAudio.deviceID {
-                            Label(device.name, systemImage: "checkmark")
-                        } else {
-                            Text(device.name)
-                        }
-                    }
-                }
-            } label: {
-                NooksiSymbol(
-                    name: model.systemAudio.transport.symbol,
-                    role: .tertiary,
-                    compact: true
-                )
-                .nooksiGlassIconSurface(role: .tertiary, compact: true)
-            }
-            .menuStyle(.borderlessButton)
-            .help(model.systemAudio.deviceName)
-        }
-    }
-
-    private var sourcePill: some View {
+    private var outputPicker: some View {
         Menu {
-            Button {
-                model.selectMediaSource(.automatic)
-            } label: {
-                sourceMenuLabel("Automatisch", selected: model.mediaSourceSelection == .automatic)
-            }
-            Button {
-                model.selectMediaSource(.spotify)
-            } label: {
-                sourceMenuLabel("Spotify", selected: model.mediaSourceSelection == .spotify)
-            }
-            Button {
-                model.selectMediaSource(.browser)
-            } label: {
-                sourceMenuLabel("Browser", selected: model.mediaSourceSelection == .browser)
+            ForEach(model.audioOutputDevices) { device in
+                Toggle(device.name, isOn: Binding(
+                    get: { device.id == model.systemAudio.deviceID },
+                    set: { _ in model.selectAudioOutput(device.id) }
+                ))
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(model.media.source.isEmpty ? selectedSourceTitle : model.media.source)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : NooksiMotion.content, value: model.media.playbackIdentifier)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 6, weight: .semibold))
-            }
-            .font(NooksiTypography.content(size: 9, weight: .medium))
-            .foregroundStyle(PremiumDesignTokens.secondary)
-            .padding(.horizontal, 7)
-            .frame(height: 18)
-            .background(Color.white.opacity(0.07), in: Capsule())
+            Image(systemName: model.systemAudio.transport.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(PremiumDesignTokens.secondary)
+                .frame(width: 27, height: 27)
+                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize(horizontal: false, vertical: true)
-        .help("Wiedergabequelle auswählen")
-    }
-
-    private func sourceMenuLabel(_ title: String, selected: Bool) -> some View {
-        HStack {
-            Text(title)
-            if selected { Image(systemName: "checkmark") }
-        }
-    }
-
-    private var selectedSourceTitle: String {
-        switch model.mediaSourceSelection {
-        case .automatic: "Medien"
-        case .spotify: "Spotify"
-        case .browser: "Browser"
-        }
-    }
-
-    private func mediaButton(
-        _ icon: String,
-        _ command: MediaCommand,
-        prominent: Bool,
-        compact: Bool = false
-    ) -> some View {
-        return Button { model.mediaCommand(command) } label: {
-            NooksiSymbol(
-                name: icon,
-                role: prominent ? .primary : .secondary,
-                compact: compact
-            )
-        }
-        .buttonStyle(NooksiGlassIconButtonStyle(
-            role: prominent ? .primary : .secondary,
-            compact: compact
-        ))
-        .disabled(model.media.title.isEmpty || !model.media.capabilities.contains(command.capability))
-        .accessibilityLabel(accessibilityTitle(for: command))
-    }
-
-    private func accessibilityTitle(for command: MediaCommand) -> String {
-        switch command {
-        case .playPause: model.media.isPlaying ? "Pause" : "Wiedergabe"
-        case .previous: "Vorheriger Titel"
-        case .next: "Nächster Titel"
-        case .seek: "Wiedergabeposition"
-        case .setVolume: "Medienlautstärke"
-        }
-    }
-
-    private var mediaTitle: String {
-        model.media.title.isEmpty ? String(localized: "no_media") : model.media.title
-    }
-
-    private var mediaSubtitle: String {
-        [model.media.artist, model.media.source].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    private var artworkRevision: String {
-        let identity = model.media.artworkIdentifier
-            ?? [model.media.title, model.media.artist].joined(separator: "\u{1F}")
-        guard let data = model.media.artworkData else { return identity + "|pending" }
-        let prefix = Data(data.prefix(12)).base64EncodedString()
-        let suffix = Data(data.suffix(12)).base64EncodedString()
-        return "\(identity)|\(data.count)|\(prefix)|\(suffix)"
-    }
-
-    private var displayedVolume: Double {
-        model.media.capabilities.contains(.volume) ? (model.media.volume ?? 1) : model.systemVolume
-    }
-
-    private func setDisplayedVolume(_ value: Double) {
-        if model.media.capabilities.contains(.volume) {
-            model.setMediaVolume(value)
-        } else {
-            model.setSystemVolume(value)
-        }
-    }
-
-    private func toggleDisplayedMute() {
-        if model.media.capabilities.contains(.volume) {
-            model.setMediaVolume(displayedVolume > 0.001 ? 0 : 0.6)
-        } else {
-            model.toggleSystemMute()
-        }
-    }
-
-    private func displayedElapsed(at date: Date) -> Double {
-        let elapsed = model.media.elapsed
-            + (model.media.isPlaying ? max(0, date.timeIntervalSince(model.media.observedAt)) : 0)
-        return min(max(elapsed, 0), max(model.media.duration, 0))
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Audioausgabe: \(model.systemAudio.deviceName)")
+        .accessibilityLabel("Audioausgabe")
     }
 }
 
-private struct MediaVolumeControl: View {
-    let value: Double
-    let isMuted: Bool
-    let tint: Color
-    let setValue: (Double) -> Void
-    let toggleMute: () -> Void
-    @State private var draftValue: Double?
+/// Shown while nothing plays: the day at a glance and quick ways to start.
+private struct MediaStarterView: View {
+    @ObservedObject var model: AppModel
+    @State private var query = ""
+    @FocusState private var isSearching: Bool
 
-    private var displayedValue: Double {
-        min(max(draftValue ?? value, 0), 1)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TimelineView(.everyMinute) { context in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(context.date.formatted(date: .omitted, time: .shortened))
+                        .font(NooksiTypography.font(size: 38, weight: .semibold).monospacedDigit())
+                    Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                        .font(NooksiTypography.content(size: 14))
+                        .foregroundStyle(PremiumDesignTokens.secondary)
+                    Spacer()
+                }
+                .lineLimit(1)
+            }
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(PremiumDesignTokens.tertiary)
+                    TextField("YouTube durchsuchen", text: $query)
+                        .textFieldStyle(.plain)
+                        .focused($isSearching)
+                        .onSubmit {
+                            model.searchYouTube(query)
+                            query = ""
+                            isSearching = false
+                        }
+                }
+                .font(NooksiTypography.content(size: 13))
+                .padding(.horizontal, 11)
+                .frame(height: 30)
+                .background(PremiumDesignTokens.surface2, in: Capsule())
+                Button("Spotify") { model.openMediaDestination(.spotify) }
+                Button("Music") { model.openMediaDestination(.music) }
+            }
+            .buttonStyle(NooksiPillButtonStyle())
+        }
+        .frame(maxHeight: .infinity)
+        // Typing must not be interrupted by the pointer drifting away.
+        .onChange(of: isSearching) { _, active in model.send(.auxiliarySurfaceChanged(active)) }
+        .onDisappear { if isSearching { model.send(.auxiliarySurfaceChanged(false)) } }
+    }
+}
+
+/// Next event with countdown and join button, plus the weather.
+struct TodayLine: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject private var calendar: CalendarService
+    @ObservedObject private var weather: WeatherService
+
+    init(model: AppModel) {
+        self.model = model
+        _calendar = ObservedObject(wrappedValue: model.calendar)
+        _weather = ObservedObject(wrappedValue: model.weather)
     }
 
     var body: some View {
-        HStack(spacing: 5) {
-            Button(action: toggleMute) {
-                NooksiSymbol(
-                    name: isMuted || displayedValue <= 0.001 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                    role: .secondary,
-                    compact: true
-                )
+        TimelineView(.everyMinute) { context in
+            HStack(spacing: 8) {
+                if model.settings.module(.agenda).isEnabled { agenda(now: context.date) }
+                Spacer(minLength: 8)
+                if let current = weather.current { WeatherLabel(weather: current).help(current.description) }
             }
-            .buttonStyle(NooksiGlassIconButtonStyle(role: .secondary, compact: true))
-            .help(isMuted ? "Ton einschalten" : "Stummschalten")
-
-            Slider(
-                value: Binding(
-                    get: { displayedValue },
-                    set: { next in
-                        draftValue = next
-                        setValue(next)
-                    }
-                ),
-                in: 0...1,
-                onEditingChanged: { editing in
-                    if !editing { draftValue = nil }
-                }
-            )
-            .controlSize(.mini)
-            .tint(tint)
-            .frame(width: 62)
+            .font(NooksiTypography.font(size: 12, weight: .medium))
         }
-        .accessibilityElement(children: .contain)
+        .frame(height: 26)
+    }
+
+    @ViewBuilder private func agenda(now: Date) -> some View {
+        if calendar.access != .available {
+            Button(calendar.access == .notDetermined ? "Kalender verbinden" : "Kalenderfreigabe öffnen") {
+                if calendar.access == .notDetermined { Task { await calendar.requestAccess() } }
+                else { calendar.openPrivacy() }
+            }
+            .buttonStyle(NooksiPillButtonStyle())
+        } else if let event = AgendaLogic.next(calendar.events, now: now) {
+            Button { model.send(.selectModule(.agenda)) } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(rgb: event.color)).frame(width: 7, height: 7)
+                    Text(event.title).lineLimit(1)
+                    Text(AgendaLogic.countdown(to: event, now: now))
+                        .foregroundStyle(PremiumDesignTokens.secondary)
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PremiumPressButtonStyle())
+            .help("Agenda öffnen")
+            if let url = AgendaLogic.joinURL(for: event, now: now) {
+                Button("Beitreten") { NSWorkspace.shared.open(url) }
+                    .buttonStyle(NooksiPillButtonStyle(tint: PremiumDesignTokens.interactive))
+            }
+        } else {
+            Text("Keine weiteren Termine").foregroundStyle(PremiumDesignTokens.tertiary)
+        }
     }
 }

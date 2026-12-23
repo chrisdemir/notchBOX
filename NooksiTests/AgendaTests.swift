@@ -95,12 +95,12 @@ struct AgendaTests {
         #expect(migrated.hoverDelay == 0.77)
         #expect(migrated.displaySettings.materialStrength == 0.04)
         #expect(migrated.displaySettings.gradientStrength == 0.035)
-        #expect(migrated.displaySettings.coverGlow == 0.14)
+        #expect(migrated.displaySettings.coverGlow == 0.22)
         let savedData = try #require(defaults.data(forKey: key))
         let saved = try #require(JSONSerialization.jsonObject(with: savedData) as? [String: Any])
         #expect(saved["clock"] == nil)
         #expect(saved["appearancePreset"] == nil)
-        #expect(saved["schemaVersion"] as? Int == 11)
+        #expect(saved["schemaVersion"] as? Int == 12)
         #expect(migrated.globalShortcut == .controlOptionN)
         migrated.agenda.selectedCalendarIDs = []
         #expect(AppSettingsStore(defaults: defaults).agenda.selectedCalendarIDs == [])
@@ -119,7 +119,7 @@ struct AgendaTests {
         #expect(String(decoding: saved, as: UTF8.self) == "[]")
     }
 
-    @Test func reminderCannotInterruptInteractionsAndRestoresCompact() {
+    @Test func reminderCannotInterruptInteractionsAndReturnsToIdle() {
         let item = ActivityDescriptor(id: "calendar.hash", kind: .calendar, priority: .system, title: "Meeting", symbol: "calendar")
         for event in [NotchEvent.hoverChanged(true), .dragChanged(true), .interactionChanged(true), .auxiliarySurfaceChanged(true)] {
             var reducer = NotchStateReducer()
@@ -132,13 +132,12 @@ struct AgendaTests {
         reducer.reduce(.openExpanded(.agenda)); reducer.reduce(.pinToggled)
         reducer.reduce(.activity(item))
         #expect(reducer.state == .expanded(.agenda))
-        var compact = NotchStateReducer()
-        compact.reduce(.mediaAvailabilityChanged(true))
-        compact.reduce(.filesDropped(1)); compact.reduce(.dropConfirmationElapsed)
-        compact.reduce(.activity(item))
-        #expect(compact.state == .glance(item))
-        compact.reduce(.autoClose)
-        #expect(compact.state == .compact(.media))
+        var dropped = NotchStateReducer()
+        dropped.reduce(.filesDropped(1)); dropped.reduce(.dropConfirmationElapsed)
+        dropped.reduce(.activity(item))
+        #expect(dropped.state == .glance(item))
+        dropped.reduce(.autoClose)
+        #expect(dropped.state == .idle)
     }
 
     @Test @MainActor func systemTypographyAndSymbolsRenderUnicode() throws {
@@ -146,7 +145,7 @@ struct AgendaTests {
             Text("nooksi / AGENDA").font(NooksiTypography.font(size: 28, weight: .bold))
             Text("Heute · Woche · Monat").font(NooksiTypography.font(size: 16))
             Text("09:41   ÄÖÜ äöü ß   サンダーボルト").font(NooksiTypography.font(size: 14))
-            HStack(spacing: 24) { ForEach(NotchModule.allCases, id: \.rawValue) { ModuleGlyph(module: $0) } }
+            HStack(spacing: 24) { ForEach(NotchModule.allCases, id: \.rawValue) { Image(systemName: $0.symbol) } }
             NooksiProgress(value: 0.6)
         }.foregroundStyle(PremiumDesignTokens.text).padding(24).frame(width: 600).background(PremiumDesignTokens.midnightTop))
         renderer.scale = 2
@@ -216,7 +215,7 @@ struct AgendaTests {
         for range in AgendaRange.allCases {
             settings.agenda.range = range
             for width: CGFloat in [420, 680] {
-                let host = NSHostingView(rootView: AgendaView(service: service, settings: settings, expanded: true)
+                let host = NSHostingView(rootView: AgendaView(service: service, settings: settings)
                     .padding(24).frame(width: width, height: 500).background(PremiumDesignTokens.midnightTop).environment(\.colorScheme, .dark))
                 host.frame = NSRect(x: 0, y: 0, width: width, height: 500)
                 host.layoutSubtreeIfNeeded()
@@ -230,7 +229,7 @@ struct AgendaTests {
         }
         for access in [CalendarAccess.notDetermined, .denied, .restricted, .failed, .available] {
             let empty = CalendarService(defaults: defaults, reader: FixtureReader(events: []), accessProvider: { access })
-            let renderer = ImageRenderer(content: AgendaView(service: empty, settings: settings, expanded: true).frame(width: 600, height: 500))
+            let renderer = ImageRenderer(content: AgendaView(service: empty, settings: settings).frame(width: 600, height: 500))
             #expect(renderer.cgImage != nil)
         }
     }

@@ -30,67 +30,62 @@ enum AmbientNotchMode: String, Codable, CaseIterable, Identifiable, Sendable {
 enum AmbientNotchContent: Equatable, Sendable {
     case media(MediaSnapshot)
     case agenda(CalendarEventSnapshot)
+    case clock
     case shortcuts([NotchModule])
 }
 
 enum AmbientNotchResolver {
+    /// Paused media gives way to the agenda after this time, but stays
+    /// available in the opened island for as long as its player reports it.
+    static let pausedMediaLifetime: TimeInterval = 300
+    static let agendaHorizon: TimeInterval = 12 * 3_600
+
     static func resolve(
         mode: AmbientNotchMode,
         hasPhysicalNotch: Bool,
         media: MediaSnapshot,
+        mediaPausedSince: Date? = nil,
         events: [CalendarEventSnapshot],
         enabledModules: [NotchModule],
         now: Date
     ) -> AmbientNotchContent? {
         guard !hasPhysicalNotch, mode != .off else { return nil }
+        let hasMedia = !media.title.isEmpty && enabledModules.contains(.media)
+        let isRecent = media.isPlaying
+            || (mediaPausedSince.map { now.timeIntervalSince($0) < pausedMediaLifetime } ?? true)
+        let event = AgendaLogic.next(events, now: now)
+            .flatMap { $0.start.timeIntervalSince(now) < agendaHorizon ? $0 : nil }
         switch mode {
         case .smart:
-            return mediaContent(media) ?? agendaContent(events, now: now) ?? shortcutsContent(enabledModules)
-        case .media:
-            return mediaContent(media)
-        case .agenda:
-            return agendaContent(events, now: now)
-        case .shortcuts:
-            return shortcutsContent(enabledModules)
-        case .off:
-            return nil
+            if hasMedia, isRecent { return .media(media) }
+            return event.map { .agenda($0) } ?? .clock
+        case .media: return hasMedia ? .media(media) : .clock
+        case .agenda: return event.map { .agenda($0) } ?? .clock
+        case .shortcuts: return enabledModules.isEmpty ? .clock : .shortcuts(enabledModules)
+        case .off: return nil
         }
-    }
-
-    private static func mediaContent(_ media: MediaSnapshot) -> AmbientNotchContent? {
-        guard !media.title.isEmpty else { return nil }
-        return .media(media)
-    }
-
-    private static func agendaContent(_ events: [CalendarEventSnapshot], now: Date) -> AmbientNotchContent? {
-        AgendaLogic.next(events, now: now).map { .agenda($0) }
-    }
-
-    private static func shortcutsContent(_ modules: [NotchModule]) -> AmbientNotchContent? {
-        modules.isEmpty ? nil : .shortcuts(modules)
     }
 }
 
 struct DisplaySettings: Codable, Equatable {
     var idleHeight: Double = 30
+    /// Follows the real menu-bar height instead of `idleHeight`.
+    var matchesMenuBar: Bool = true
     var activationHeight: Double = 8
-    var compactScale: Double = 1
     var expandedScale: Double = 1
-    var artificialShape: ArtificialShape = .pill
+    var artificialShape: ArtificialShape = .notch
     var artificialNotchVisible: Bool = true
     var artificialNotchWidth: Double = 320
     var ambientNotchMode: AmbientNotchMode = .smart
-    var shoulderWidth: Double = 30
-    var shoulderDepth: Double = 16
-    var cornerRadius: Double = 26
+    var shoulderWidth: Double = 12
+    var shoulderDepth: Double = 12
+    var cornerRadius: Double = 28
     var opacity: Double = 1
     var shadowStrength: Double = 0.34
     var animationSpeed: Double = 1
     var springIntensity: Double = 0.08
-    var compactWidth: Double = 420
-    var compactHeight: Double = 132
-    var expandedWidth: Double = 680
-    var expandedHeight: Double = 238
+    var expandedWidth: Double = 600
+    var expandedHeight: Double = 222
     var materialStrength: Double = 0.08
     var gradientStrength: Double = 0.045
     var coverGlow: Double = 0.22
@@ -98,32 +93,30 @@ struct DisplaySettings: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case idleHeight, activationHeight, compactScale, expandedScale, artificialShape, artificialNotchVisible, artificialNotchWidth, ambientNotchMode
+        case idleHeight, matchesMenuBar, activationHeight, expandedScale, artificialShape, artificialNotchVisible, artificialNotchWidth, ambientNotchMode
         case shoulderWidth, shoulderDepth, cornerRadius, opacity, shadowStrength, animationSpeed, springIntensity
-        case compactWidth, compactHeight, expandedWidth, expandedHeight, materialStrength, gradientStrength, coverGlow
+        case expandedWidth, expandedHeight, materialStrength, gradientStrength, coverGlow
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         idleHeight = try values.decodeIfPresent(Double.self, forKey: .idleHeight) ?? 30
+        matchesMenuBar = try values.decodeIfPresent(Bool.self, forKey: .matchesMenuBar) ?? true
         activationHeight = try values.decodeIfPresent(Double.self, forKey: .activationHeight) ?? 8
-        compactScale = try values.decodeIfPresent(Double.self, forKey: .compactScale) ?? 1
         expandedScale = try values.decodeIfPresent(Double.self, forKey: .expandedScale) ?? 1
-        artificialShape = try values.decodeIfPresent(ArtificialShape.self, forKey: .artificialShape) ?? .pill
+        artificialShape = try values.decodeIfPresent(ArtificialShape.self, forKey: .artificialShape) ?? .notch
         artificialNotchVisible = try values.decodeIfPresent(Bool.self, forKey: .artificialNotchVisible) ?? true
         artificialNotchWidth = try values.decodeIfPresent(Double.self, forKey: .artificialNotchWidth) ?? 320
         ambientNotchMode = try values.decodeIfPresent(AmbientNotchMode.self, forKey: .ambientNotchMode) ?? .smart
-        shoulderWidth = try values.decodeIfPresent(Double.self, forKey: .shoulderWidth) ?? 30
-        shoulderDepth = try values.decodeIfPresent(Double.self, forKey: .shoulderDepth) ?? 16
-        cornerRadius = try values.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 26
+        shoulderWidth = try values.decodeIfPresent(Double.self, forKey: .shoulderWidth) ?? 12
+        shoulderDepth = try values.decodeIfPresent(Double.self, forKey: .shoulderDepth) ?? 12
+        cornerRadius = try values.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 28
         opacity = try values.decodeIfPresent(Double.self, forKey: .opacity) ?? 1
         shadowStrength = try values.decodeIfPresent(Double.self, forKey: .shadowStrength) ?? 0.34
         animationSpeed = try values.decodeIfPresent(Double.self, forKey: .animationSpeed) ?? 1
         springIntensity = try values.decodeIfPresent(Double.self, forKey: .springIntensity) ?? 0.08
-        compactWidth = try values.decodeIfPresent(Double.self, forKey: .compactWidth) ?? 420
-        compactHeight = try values.decodeIfPresent(Double.self, forKey: .compactHeight) ?? 132
-        expandedWidth = try values.decodeIfPresent(Double.self, forKey: .expandedWidth) ?? 680
-        expandedHeight = try values.decodeIfPresent(Double.self, forKey: .expandedHeight) ?? 238
+        expandedWidth = try values.decodeIfPresent(Double.self, forKey: .expandedWidth) ?? 600
+        expandedHeight = try values.decodeIfPresent(Double.self, forKey: .expandedHeight) ?? 222
         materialStrength = try values.decodeIfPresent(Double.self, forKey: .materialStrength) ?? 0.08
         gradientStrength = try values.decodeIfPresent(Double.self, forKey: .gradientStrength) ?? 0.045
         coverGlow = try values.decodeIfPresent(Double.self, forKey: .coverGlow) ?? 0.22
@@ -133,9 +126,8 @@ struct DisplaySettings: Codable, Equatable {
     mutating func clamp() {
         idleHeight = idleHeight.clamped(to: 0...44)
         activationHeight = activationHeight.clamped(to: 4...40)
-        compactScale = compactScale.clamped(to: 0.75...1.35)
         expandedScale = expandedScale.clamped(to: 0.75...1.35)
-        artificialNotchWidth = artificialNotchWidth.clamped(to: 140...320)
+        artificialNotchWidth = artificialNotchWidth.clamped(to: 140...420)
         shoulderWidth = shoulderWidth.clamped(to: 8...42)
         shoulderDepth = shoulderDepth.clamped(to: 4...28)
         cornerRadius = cornerRadius.clamped(to: 14...38)
@@ -143,8 +135,6 @@ struct DisplaySettings: Codable, Equatable {
         shadowStrength = shadowStrength.clamped(to: 0...0.7)
         animationSpeed = animationSpeed.clamped(to: 0.6...1.8)
         springIntensity = springIntensity.clamped(to: 0...0.22)
-        compactWidth = compactWidth.clamped(to: 340...560)
-        compactHeight = compactHeight.clamped(to: 128...180)
         expandedWidth = expandedWidth.clamped(to: 520...1000)
         expandedHeight = expandedHeight.clamped(to: 190...420)
         materialStrength = materialStrength.clamped(to: 0...0.35)
@@ -176,186 +166,118 @@ struct DisplayProfile: Identifiable, Equatable {
         return .init(id: uuid, screen: screen, hasPhysicalNotch: hasNotch, notchWidth: max(140, width))
     }
 
+    /// Height of the menu bar on this display, also while it is auto-hidden.
+    var menuBarHeight: CGFloat {
+        let visible = screen.frame.maxY - screen.visibleFrame.maxY
+        return visible > 5 ? visible : max(24, NSStatusBar.system.thickness)
+    }
+
+    func notchSize(settings: DisplaySettings) -> CGSize {
+        if hasPhysicalNotch { return .init(width: notchWidth, height: max(1, screen.safeAreaInsets.top)) }
+        let height = settings.matchesMenuBar ? menuBarHeight : CGFloat(settings.idleHeight)
+        return .init(width: CGFloat(settings.artificialNotchWidth), height: height)
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id && lhs.hasPhysicalNotch == rhs.hasPhysicalNotch }
 }
 
+/// Sizes of the visible island for every state. The panel around it never
+/// resizes, so these values are only used for drawing and hit testing.
 struct NotchGeometry: Equatable {
-    static let horizontalScreenMargin: CGFloat = 24
-    static let verticalScreenMargin: CGFloat = 24
+    static let screenMargin: CGFloat = 24
+    /// Transparent room around the largest island for its shadow.
+    static let shadowMargin: CGFloat = 44
+    static let hoverGrowth = CGSize(width: 18, height: 5)
 
     let size: CGSize
     let cornerRadius: CGFloat
-    let hitHeight: CGFloat
-    let hitWidth: CGFloat
-
-    static func resolve(state: NotchState, display: DisplayProfile, settings: DisplaySettings, shelfItemCount: Int = 0) -> Self {
-        resolve(
-            state: state,
-            hasPhysicalNotch: display.hasPhysicalNotch,
-            notchWidth: display.notchWidth,
-            physicalNotchHeight: display.screen.safeAreaInsets.top,
-            settings: settings,
-            shelfItemCount: shelfItemCount,
-            screenVisibleSize: display.screen.visibleFrame.size
-        )
-    }
 
     static func resolve(
         state: NotchState,
+        isHovering: Bool = false,
         hasPhysicalNotch: Bool,
-        notchWidth: CGFloat,
-        physicalNotchHeight: CGFloat,
+        notchSize: CGSize,
         settings: DisplaySettings,
         shelfItemCount: Int = 0,
-        screenVisibleSize: CGSize = .init(
-            width: CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude
-        )
+        screenSize: CGSize = .init(width: 10_000, height: 10_000)
     ) -> Self {
-        let scale: CGFloat
-        let requestedSize: CGSize
-        let minimumSize: CGSize
+        let requested: CGSize
         switch state {
         case .idle:
-            let height = hasPhysicalNotch ? max(physicalNotchHeight, 1) : CGFloat(settings.idleHeight)
-            let width = hasPhysicalNotch ? notchWidth : CGFloat(settings.artificialNotchWidth)
-            requestedSize = .init(width: width, height: height)
-            minimumSize = .zero
-            scale = 1
+            let grows = isHovering && !hasPhysicalNotch && notchSize.height > 0
+            requested = .init(
+                width: notchSize.width + (grows ? hoverGrowth.width : 0),
+                height: notchSize.height + (grows ? hoverGrowth.height : 0)
+            )
         case .glance:
-            requestedSize = .init(width: 320, height: 72)
-            minimumSize = .init(width: 260, height: 64)
-            scale = 1
-        case .compact:
-            scale = settings.compactScale
-            requestedSize = .init(width: CGFloat(settings.compactWidth) * scale, height: CGFloat(settings.compactHeight) * scale)
-            minimumSize = .init(
-                width: hasPhysicalNotch ? max(320, notchWidth + 280) : 320,
-                height: 104
-            )
+            let width = max(360, hasPhysicalNotch ? notchSize.width + 120 : 0)
+            requested = .init(width: width, height: 74 + (hasPhysicalNotch ? notchSize.height : 0))
         case .expanded(let module):
-            scale = settings.expandedScale
-            let baseHeight: CGFloat
-            switch module {
-            case .media:
-                baseHeight = CGFloat(settings.expandedHeight)
-            case .shelf:
-                if shelfItemCount == 0 { baseHeight = 172 }
-                else if shelfItemCount <= 5 { baseHeight = 226 }
-                else { baseHeight = 306 }
-            case .screenshots:
-                baseHeight = 270
-            case .agenda:
-                baseHeight = 500
+            let scale = CGFloat(settings.expandedScale)
+            let height: CGFloat = switch module {
+            case .media: CGFloat(settings.expandedHeight)
+            case .shelf: shelfItemCount > 6 ? 300 : 214
+            case .screenshots: 214
+            case .agenda: 380
             }
-            requestedSize = .init(width: CGFloat(settings.expandedWidth) * scale, height: baseHeight * scale)
-            minimumSize = .init(
-                width: hasPhysicalNotch ? max(420, notchWidth + 280) : 420,
-                height: module == .media ? 196 : 168
+            requested = .init(
+                width: max(460, max(hasPhysicalNotch ? notchSize.width + 280 : 0, CGFloat(settings.expandedWidth) * scale)),
+                height: max(196, height * scale)
             )
         }
-
-        let maximumSize = CGSize(
-            width: max(1, screenVisibleSize.width - horizontalScreenMargin * 2),
-            height: max(1, screenVisibleSize.height - verticalScreenMargin)
-        )
         let size = CGSize(
-            width: min(max(requestedSize.width, minimumSize.width), maximumSize.width),
-            height: min(max(requestedSize.height, minimumSize.height), maximumSize.height)
+            width: min(requested.width, max(1, screenSize.width - screenMargin * 2)),
+            height: min(requested.height, max(1, screenSize.height - screenMargin))
         )
-        let idle = state == .idle
-        let minimumIdleHitHeight: CGFloat = hasPhysicalNotch ? size.height + 18 : 40
-        return .init(
-            size: size,
-            cornerRadius: max(12, min(CGFloat(settings.cornerRadius), size.height * 0.34)),
-            // The setting is an invisible extension below the visible idle
-            // shape. It must include the physical notch itself as well.
-            hitHeight: idle
-                ? min(maximumSize.height, max(minimumIdleHitHeight, size.height + CGFloat(settings.activationHeight)))
-                : size.height,
-            hitWidth: idle ? min(maximumSize.width, max(360, size.width + 160)) : size.width
-        )
-    }
-}
-
-enum NotchLayoutClass: Equatable {
-    case narrow, regular, wide
-}
-
-/// The shared layout contract used by the panel shell and all module content.
-/// NSScreen and SwiftUI both report logical points, so backing scale must not be
-/// applied a second time.
-struct NotchLayoutMetrics: Equatable {
-    let containerSize: CGSize
-    let layoutClass: NotchLayoutClass
-    let outerPadding: CGFloat
-    let horizontalPadding: CGFloat
-    let surfaceSpacing: CGFloat
-    let controlSpacing: CGFloat
-    let dockHeight: CGFloat = 28
-
-    var contentSize: CGSize {
-        .init(
-            width: max(0, containerSize.width - horizontalPadding * 2),
-            height: max(0, containerSize.height - outerPadding * 2)
-        )
-    }
-
-    var moduleContentSize: CGSize {
-        .init(
-            width: contentSize.width,
-            height: max(0, contentSize.height - dockHeight - surfaceSpacing)
-        )
-    }
-
-    static func resolve(containerSize: CGSize, state: NotchState, shoulderWidth: CGFloat = 30) -> Self {
-        let proposedPadding: CGFloat
-        switch state {
-        case .idle: proposedPadding = 0
-        case .glance: proposedPadding = 12
-        case .compact: proposedPadding = 14
-        case .expanded: proposedPadding = 16
+        let radius: CGFloat = switch state {
+        case .idle: min(CGFloat(settings.cornerRadius) * 0.46, size.height * 0.5)
+        case .glance: min(CGFloat(settings.cornerRadius) * 0.86, size.height * 0.4)
+        case .expanded: CGFloat(settings.cornerRadius)
         }
-        // Below the shoulder the notch path is narrower than the panel rect.
-        // Keep controls inside that real black silhouette, including the lower
-        // corner transition, rather than relying on rectangular panel padding.
-        let provisionalHorizontalPadding = max(proposedPadding, shoulderWidth + max(8, proposedPadding * 0.5))
-        let initialContentWidth = max(0, containerSize.width - provisionalHorizontalPadding * 2)
-        let layoutClass: NotchLayoutClass = initialContentWidth < 360
-            ? .narrow
-            : (initialContentWidth >= 680 ? .wide : .regular)
-        let padding: CGFloat
-        let surfaceSpacing: CGFloat
-        let controlSpacing: CGFloat
-        switch layoutClass {
-        case .narrow:
-            padding = state == .idle ? 0 : 8
-            surfaceSpacing = 4
-            controlSpacing = 8
-        case .regular:
-            padding = proposedPadding
-            surfaceSpacing = state.isExpanded ? 10 : 7
-            controlSpacing = 14
-        case .wide:
-            padding = min(24, proposedPadding + 4)
-            surfaceSpacing = 12
-            controlSpacing = 18
+        return .init(size: size, cornerRadius: radius)
+    }
+
+    /// The constant panel size: the largest island plus room for its shadow.
+    static func panelSize(
+        hasPhysicalNotch: Bool,
+        notchSize: CGSize,
+        settings: DisplaySettings,
+        screenSize: CGSize
+    ) -> CGSize {
+        let sizes = NotchModule.allCases.map {
+            resolve(
+                state: .expanded($0), hasPhysicalNotch: hasPhysicalNotch, notchSize: notchSize,
+                settings: settings, shelfItemCount: .max, screenSize: screenSize
+            ).size
         }
         return .init(
-            containerSize: containerSize,
-            layoutClass: layoutClass,
-            outerPadding: padding,
-            horizontalPadding: max(padding, shoulderWidth + max(8, padding * 0.5)),
-            surfaceSpacing: surfaceSpacing,
-            controlSpacing: controlSpacing
+            width: (sizes.map(\.width).max() ?? 0) + shadowMargin * 2,
+            height: (sizes.map(\.height).max() ?? 0) + shadowMargin
         )
     }
 }
 
-private extension NotchState {
-    var isExpanded: Bool {
-        if case .expanded = self { return true }
-        return false
+/// Decides whether the pointer is on the island. Entering requires touching the
+/// visible shape; leaving requires a clear distance, so the edge never flickers.
+struct PointerRegion: Equatable {
+    static let exitTolerance: CGFloat = 10
+    static let dragReach: CGFloat = 28
+
+    var topCenter: CGPoint
+    var size: CGSize
+    var shoulderWidth: CGFloat
+    /// Reach below the screen edge when the island itself is invisible.
+    var minimumHeight: CGFloat = 0
+
+    func contains(_ point: CGPoint, wasInside: Bool, isDragging: Bool = false) -> Bool {
+        let height = max(size.height, minimumHeight)
+        let outset = isDragging ? Self.dragReach : (wasInside ? Self.exitTolerance : 0)
+        let inset = wasInside || isDragging ? 0 : shoulderWidth * 0.5
+        let halfWidth = max(0, size.width / 2 - inset) + outset
+        // The pointer rests exactly on, or a hair above, the top screen edge.
+        return abs(point.x - topCenter.x) <= halfWidth
+            && point.y <= topCenter.y + 2
+            && point.y >= topCenter.y - height - outset
     }
 }
 

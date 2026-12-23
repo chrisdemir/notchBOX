@@ -6,8 +6,8 @@ struct ShelfView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: AppModel
     @ObservedObject private var clipboard: ClipboardStore
-    let expanded: Bool
     @State private var selection = ShelfSection.shelf
+    @State private var selectedItems: Set<UUID> = []
 
     private enum ShelfSection: String, CaseIterable, Identifiable {
         case shelf = "Ablage"
@@ -15,65 +15,63 @@ struct ShelfView: View {
         var id: String { rawValue }
     }
 
-    init(model: AppModel, expanded: Bool) {
+    init(model: AppModel) {
         self.model = model
-        self.expanded = expanded
         _clipboard = ObservedObject(wrappedValue: model.clipboard)
     }
 
-    var body: some View {
-        if expanded { expandedShelf } else { compactShelf }
+    private var showsClipboard: Bool { selection == .clipboard && !model.isFileDragActive }
+
+    /// Dragging a selected file takes the whole selection along.
+    private func dragURLs(for item: ShelfItem) -> [URL] {
+        let items = selectedItems.contains(item.id) ? model.shelf.items.filter { selectedItems.contains($0.id) } : [item]
+        return items.filter(\.isAvailable).map(\.url)
     }
 
-    private var expandedShelf: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .center, spacing: 10) {
-                NooksiSegments(values: ShelfSection.allCases, selection: $selection, title: { String(localized: String.LocalizationValue($0.rawValue)) })
-                    .frame(width: 280)
+    private func select(_ item: ShelfItem, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) || modifiers.contains(.shift) {
+            if selectedItems.remove(item.id) == nil { selectedItems.insert(item.id) }
+        } else {
+            selectedItems = selectedItems == [item.id] ? [] : [item.id]
+        }
+    }
 
-                Text(sectionSummary)
-                    .font(NooksiTypography.content(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(PremiumDesignTokens.tertiaryTextOpacity))
-                    .lineLimit(1)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                NooksiSegments(values: ShelfSection.allCases, selection: $selection, title: { String(localized: String.LocalizationValue($0.rawValue)) })
+                    .frame(width: 230)
                 Spacer()
-                if selection == .shelf, model.settings.module(.screenshots).isEnabled {
-                    Menu {
-                        Button("Bereich aufnehmen") { model.captureScreenshot(.area) }
-                        Button("Fenster aufnehmen") { model.captureScreenshot(.window) }
-                        Button("Bildschirm aufnehmen") { model.captureScreenshot(.display) }
-                    } label: {
-                        NooksiSymbol(name: "camera.viewfinder", role: .tertiary, compact: true)
-                            .nooksiGlassIconSurface(role: .tertiary, compact: true)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .help("Screenshot aufnehmen")
-                    .accessibilityLabel("Screenshot aufnehmen")
-                }
                 if selection == .shelf {
-                    Button { model.chooseFiles() } label: {
-                        Label("Datei auswählen", systemImage: "plus")
+                    if model.shelf.items.count > 1 {
+                        let urls = model.shelf.items.filter(\.isAvailable).map(\.url)
+                        Label("Alle ziehen", systemImage: "square.stack.3d.up.fill")
+                            .font(NooksiTypography.font(size: 12, weight: .semibold))
+                            .padding(.horizontal, 11).frame(height: 26)
+                            .background(Color.white.opacity(0.11), in: Capsule())
+                            .overlay {
+                                ShelfFileDragSurface(urls: urls, label: String(localized: "Alle ziehen")) { active in
+                                    model.send(.interactionChanged(active))
+                                }
+                            }
+                            .help("Ziehe von hier alle Dateien auf einmal heraus")
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .font(NooksiTypography.font(size: 10, weight: .regular))
+                    Button { model.chooseFiles() } label: { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)) }
+                        .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
+                        .help("Datei auswählen").accessibilityLabel("Datei auswählen")
                 }
-                if selection == .shelf, !model.shelf.items.isEmpty {
-                    Button(String(localized: "clear")) {
-                        model.shelf.clear(policy: model.settings.shelfRetention)
-                    }
-                    .buttonStyle(.plain)
-                    .font(NooksiTypography.font(size: 10, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.32))
-                } else if selection == .clipboard, !clipboard.entries.isEmpty {
-                    Button(String(localized: "clear")) { clipboard.clear() }
-                        .buttonStyle(.plain)
-                        .font(NooksiTypography.font(size: 10, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.32))
+                if selection == .shelf ? !model.shelf.items.isEmpty : !clipboard.entries.isEmpty {
+                    Button {
+                        if selection == .shelf { model.shelf.clear(policy: model.settings.shelfRetention) }
+                        else { clipboard.clear() }
+                    } label: { Image(systemName: "trash").font(.system(size: 12, weight: .semibold)) }
+                        .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
+                        .help("Liste leeren – Originaldateien bleiben erhalten").accessibilityLabel(String(localized: "clear"))
                 }
             }
 
             ZStack {
-                if selection == .shelf, model.isFileDragActive {
+                if model.isFileDragActive {
                     RoundedRectangle(cornerRadius: 17, style: .continuous)
                         .fill(PremiumDesignTokens.surface1)
                     RoundedRectangle(cornerRadius: 17, style: .continuous)
@@ -84,7 +82,7 @@ struct ShelfView: View {
                         .transition(.opacity)
                 }
 
-                if selection == .clipboard {
+                if showsClipboard {
                     clipboardContent
                 } else if model.shelf.items.isEmpty {
                     HStack(spacing: 9) {
@@ -102,7 +100,12 @@ struct ShelfView: View {
                             spacing: 8
                         ) {
                             ForEach(model.shelf.items) { item in
-                                ShelfItemView(model: model, item: item, expanded: true)
+                                ShelfItemView(
+                                    model: model, item: item,
+                                    isSelected: selectedItems.contains(item.id),
+                                    dragURLs: dragURLs(for: item),
+                                    select: { select(item, modifiers: $0) }
+                                )
                                     .transition(.opacity.combined(with: .offset(y: -4)))
                             }
                         }
@@ -118,17 +121,6 @@ struct ShelfView: View {
         .foregroundStyle(.white)
     }
 
-    private var sectionSummary: String {
-        switch selection {
-        case .shelf:
-            model.shelf.items.isEmpty
-                ? String(localized: "shelf_hint")
-                : String(format: String(localized: "shelf_count_short"), model.shelf.items.count)
-        case .clipboard:
-            clipboard.entries.isEmpty ? "Lokal und privat" : "\(clipboard.entries.count) von 25"
-        }
-    }
-
     @ViewBuilder private var clipboardContent: some View {
         if !model.settings.clipboardHistoryEnabled {
             VStack(spacing: 10) {
@@ -136,10 +128,10 @@ struct ShelfView: View {
                     .font(NooksiTypography.font(size: 24, weight: .medium))
                     .foregroundStyle(PremiumDesignTokens.interactive)
                 Text("Zwischenablage-Verlauf aktivieren")
-                    .font(NooksiTypography.font(size: 13, weight: .semibold, design: .rounded))
+                    .font(NooksiTypography.font(size: 13, weight: .semibold))
                 Text("Bis zu 25 Einträge bleiben nur auf diesem Mac. Vertrauliche Inhalte werden ignoriert.")
                     .font(NooksiTypography.content(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(0.55))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
                 Button("Aktivieren") { model.settings.clipboardHistoryEnabled = true }
@@ -155,7 +147,7 @@ struct ShelfView: View {
                 Text("Neue Inhalte erscheinen automatisch hier.")
                     .font(NooksiTypography.font(size: 10))
             }
-            .foregroundStyle(.white.opacity(0.38))
+            .foregroundStyle(.white.opacity(0.55))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
@@ -172,112 +164,68 @@ struct ShelfView: View {
             .scrollIndicators(.hidden)
         }
     }
-
-    private var compactShelf: some View {
-        HStack(spacing: 8) {
-            if model.isFileDragActive {
-                Spacer()
-                Label("Hier ablegen", systemImage: "arrow.down.doc.fill")
-                    .font(NooksiTypography.font(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .padding(.horizontal, 18)
-                    .frame(height: 54)
-                    .background(PremiumDesignTokens.surface1, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .stroke(PremiumDesignTokens.interactive.opacity(0.30), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
-                    }
-                Spacer()
-            } else if model.shelf.items.isEmpty {
-                Spacer()
-                Label("Dateien hier ablegen", systemImage: "arrow.down.doc.fill")
-                    .font(NooksiTypography.font(size: 12, weight: .medium))
-                Spacer()
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 7) {
-                        ForEach(model.shelf.items) { item in
-                            ShelfItemView(model: model, item: item, expanded: false)
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-            }
-        }
-        .foregroundStyle(.white)
-    }
-
 }
-
 
 private struct ShelfItemView: View {
     @ObservedObject var model: AppModel
     let item: ShelfItem
-    let expanded: Bool
+    let isSelected: Bool
+    let dragURLs: [URL]
+    let select: (NSEvent.ModifierFlags) -> Void
     @State private var hovering = false
 
     var body: some View {
-        VStack(spacing: expanded ? 5 : 3) {
-            ZStack {
-                RoundedRectangle(cornerRadius: expanded ? 12 : 9, style: .continuous)
-                    .fill(hovering ? PremiumDesignTokens.surface2 : PremiumDesignTokens.surface1)
-
-                ShelfThumbnail(item: item, cornerRadius: expanded ? 10 : 8, scale: model.currentDisplayScale)
-                    .opacity(item.isAvailable ? 1 : 0.28)
-
-            }
-            .frame(width: expanded ? 58 : 46, height: expanded ? 58 : 46)
-            .overlay {
-                ShelfFileDragSurface(url: item.url, available: item.isAvailable) { active in
-                    model.send(.interactionChanged(active))
-                }
-            }
-
-            if expanded {
-                HStack(spacing: 6) {
-                    actionButton("eye") { QuickLookCoordinator.shared.show(item.url) }
-                    actionButton("folder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-                }
-                .disabled(!item.isAvailable)
-            }
-
+        VStack(spacing: 5) {
+            ShelfThumbnail(item: item, cornerRadius: 9, scale: model.currentDisplayScale)
+                .opacity(item.isAvailable ? 1 : 0.28)
+                .frame(width: 58, height: 58)
             Text(item.displayName)
-                .font(NooksiTypography.content(size: expanded ? 10.5 : 9.5))
-                .foregroundStyle(item.isAvailable ? Color.white.opacity(0.66) : Color.white.opacity(0.34))
+                .font(NooksiTypography.content(size: 11))
+                .foregroundStyle(item.isAvailable ? PremiumDesignTokens.secondary : PremiumDesignTokens.tertiary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity)
-                .overlay {
-                    ShelfFileDragSurface(url: item.url, available: item.isAvailable) { active in
-                        model.send(.interactionChanged(active))
-                    }
-                }
-
-            if expanded, !item.isAvailable {
+            if !item.isAvailable {
                 Button("Neu zuordnen") { chooseReplacement() }
                     .buttonStyle(.plain)
-                    .font(NooksiTypography.font(size: 9, weight: .medium))
-                    .foregroundStyle(.orange.opacity(0.8))
+                    .font(NooksiTypography.font(size: 11, weight: .medium))
+                    .foregroundStyle(.orange)
             }
         }
-        .padding(expanded ? 6 : 3)
-        .background(hovering && expanded ? PremiumDesignTokens.surface1 : Color.clear, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(7)
+        .background(
+            isSelected ? Color.white.opacity(0.17) : (hovering ? PremiumDesignTokens.surface2 : .clear),
+            in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+        )
         .overlay {
-            if hovering && expanded {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(PremiumDesignTokens.hairline, lineWidth: 0.5)
+            if item.isAvailable {
+                ShelfFileDragSurface(
+                    urls: dragURLs, label: item.displayName, clicked: select,
+                    opened: { NSWorkspace.shared.open(item.url) }
+                ) { active in model.send(.interactionChanged(active)) }
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            if hovering {
+                Button { model.shelf.remove(item, policy: model.settings.shelfRetention) } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color(white: 0.28))
+                }
+                .buttonStyle(.plain)
+                .help("Aus Ablage entfernen").accessibilityLabel("Aus Ablage entfernen")
+            }
+        }
         .onHover { hovering = $0 }
         .help(item.displayName)
-        .focusable(expanded)
+        .focusable()
+        .focusEffectDisabled()
         .onKeyPress(.space) {
-            guard expanded, item.isAvailable else { return .ignored }
+            guard item.isAvailable else { return .ignored }
             QuickLookCoordinator.shared.show(item.url)
             return .handled
         }
-        .onTapGesture(count: 2) { if item.isAvailable { NSWorkspace.shared.open(item.url) } }
         .contextMenu {
             Button("Quick Look") { QuickLookCoordinator.shared.show(item.url) }
             Button("Öffnen") { NSWorkspace.shared.open(item.url) }
@@ -292,13 +240,6 @@ private struct ShelfItemView: View {
                 model.shelf.remove(item, policy: model.settings.shelfRetention)
             }
         }
-    }
-
-    private func actionButton(_ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            NooksiSymbol(name: icon, role: .tertiary, compact: true)
-        }
-        .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
     }
 
     private func chooseReplacement() {
@@ -347,7 +288,7 @@ private struct ClipboardItemView: View {
                     .foregroundStyle(PremiumDesignTokens.interactive)
                 Text(kindLabel)
                     .font(NooksiTypography.font(size: 8, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.38))
+                    .foregroundStyle(.white.opacity(0.55))
                 if entry.isPinned {
                     Image(systemName: "pin.fill")
                         .font(NooksiTypography.font(size: 7, weight: .bold))
@@ -394,7 +335,7 @@ private struct ClipboardItemView: View {
                         .lineLimit(1)
                     Text(entry.text ?? "")
                         .font(NooksiTypography.content(size: 9.5))
-                        .foregroundStyle(.white.opacity(0.46))
+                        .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -414,7 +355,7 @@ private struct ClipboardItemView: View {
             } else {
                 Image(systemName: "photo")
                     .font(NooksiTypography.font(size: 21))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(.white.opacity(0.55))
             }
         case .files:
             HStack(spacing: 7) {
@@ -422,7 +363,7 @@ private struct ClipboardItemView: View {
                     .font(NooksiTypography.font(size: 21))
                     .foregroundStyle(PremiumDesignTokens.interactive)
                 Text(entry.fileURLs.count == 1 ? entry.fileURLs[0].pathExtension.uppercased() : "\(entry.fileURLs.count)")
-                    .font(NooksiTypography.font(size: 10, weight: .bold, design: .rounded))
+                    .font(NooksiTypography.font(size: 10, weight: .bold))
                     .foregroundStyle(.white.opacity(0.5))
             }
         }
@@ -458,7 +399,7 @@ private struct ClipboardItemView: View {
         Button(action: action) {
             NooksiSymbol(name: symbol, role: .tertiary, compact: true)
         }
-        .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
+        .buttonStyle(NooksiIconButtonStyle(role: .tertiary, compact: true))
     }
 
     private var itemProvider: NSItemProvider {
@@ -511,84 +452,52 @@ private struct ShelfThumbnail: View {
                 representationTypes: [.thumbnail, .lowQualityThumbnail]
             )
             thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+            if let thumbnail { ThumbnailCache.store(thumbnail, for: item.url) }
         }
     }
 }
 
 struct ScreenshotModuleView: View {
     @ObservedObject var model: AppModel
-    let expanded: Bool
 
     var body: some View {
-        if expanded {
-            HStack(spacing: 18) {
-                screenshotPreview
+        HStack(spacing: 18) {
+            screenshotPreview
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Screenshot")
-                        .font(NooksiTypography.font(size: 18, weight: .semibold, design: .rounded))
-                    Text("Wähle eine Aufnahmeart. Die Notch wird während der Aufnahme automatisch ausgeblendet.")
-                        .font(NooksiTypography.font(size: 11))
-                        .foregroundStyle(PremiumDesignTokens.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Screenshot")
+                    .font(NooksiTypography.font(size: 16, weight: .semibold))
+                Text("Wähle eine Aufnahmeart. Die Notch wird während der Aufnahme automatisch ausgeblendet.")
+                    .font(NooksiTypography.font(size: 11))
+                    .foregroundStyle(PremiumDesignTokens.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    GlassEffectContainer(spacing: NooksiControlTokens.controlSpacing) {
-                        HStack(spacing: NooksiControlTokens.controlSpacing) {
-                            captureButton("Bereich", icon: "viewfinder", mode: .area)
-                            captureButton("Fenster", icon: "macwindow", mode: .window)
-                            captureButton("Display", icon: "display", mode: .display)
+                Group {
+                    HStack(spacing: NooksiControlTokens.controlSpacing) {
+                        captureButton("Bereich", icon: "viewfinder", mode: .area)
+                        captureButton("Fenster", icon: "macwindow", mode: .window)
+                        captureButton("Display", icon: "display", mode: .display)
+                    }
+                }
+
+                if let url = model.lastScreenshot {
+                    Group {
+                        HStack(spacing: NooksiControlTokens.compactControlSpacing) {
+                            Button("Öffnen") { NSWorkspace.shared.open(url) }
+                            Button("Im Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                            ShareLink(item: url) { Label("Teilen", systemImage: "square.and.arrow.up") }
+                            Button("Entfernen") { remove(url) }
                         }
+                        .buttonStyle(NooksiPillButtonStyle())
                     }
-
-                    if let url = model.lastScreenshot {
-                        GlassEffectContainer(spacing: NooksiControlTokens.compactControlSpacing) {
-                            HStack(spacing: NooksiControlTokens.compactControlSpacing) {
-                                Button("Öffnen") { NSWorkspace.shared.open(url) }
-                                Button("Im Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                                ShareLink(item: url) { Label("Teilen", systemImage: "square.and.arrow.up") }
-                                Button("Entfernen") { remove(url) }
-                            }
-                            .buttonStyle(.glass)
-                            .controlSize(.small)
-                        }
-                        .font(NooksiTypography.font(size: 10, weight: .medium))
-                    }
-
-                    if let error = model.screenshotError {
-                        Text(error).font(NooksiTypography.font(.caption)).foregroundStyle(.red.opacity(0.86))
-                    }
+                    .font(NooksiTypography.font(size: 10, weight: .medium))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let error = model.screenshotError {
+                    Text(error).font(NooksiTypography.font(.caption)).foregroundStyle(.red.opacity(0.86))
+                }
             }
-        } else {
-            HStack(spacing: 10) {
-                if let url = model.lastScreenshot, let image = NSImage(contentsOf: url) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 54, height: 54)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                } else {
-                    Image(systemName: "camera.viewfinder")
-                        .font(NooksiTypography.font(size: 20, weight: .light))
-                        .foregroundStyle(PremiumDesignTokens.secondary)
-                        .frame(width: 54, height: 54)
-                        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Screenshot aufnehmen")
-                        .font(NooksiTypography.font(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.82))
-                    HStack(spacing: 8) {
-                        compactCaptureButton("viewfinder", "Bereich", .area)
-                        compactCaptureButton("macwindow", "Fenster", .window)
-                        compactCaptureButton("display", "Display", .display)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -601,40 +510,24 @@ struct ScreenshotModuleView: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 230, height: 144)
+                    .frame(width: 200, height: 126)
                     .clipped()
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "camera.viewfinder").font(NooksiTypography.font(size: 28, weight: .light))
                     Text("Noch keine Aufnahme").font(NooksiTypography.font(size: 11))
-                }.foregroundStyle(.white.opacity(0.32))
+                }.foregroundStyle(.white.opacity(0.55))
             }
         }
-        .frame(width: 230, height: 144)
+        .frame(width: 200, height: 126)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(.white.opacity(0.12), lineWidth: 1)
-        }
     }
 
     private func captureButton(_ title: String, icon: String, mode: ScreenshotCaptureMode) -> some View {
         Button { model.captureScreenshot(mode) } label: {
             Label(title, systemImage: icon)
-                .font(NooksiTypography.font(size: 10, weight: .medium))
-                .padding(.horizontal, 10).frame(height: 30)
         }
-        .buttonStyle(.glass)
-        .controlSize(.small)
-        .accessibilityLabel("Screenshot: \(title)")
-    }
-
-    private func compactCaptureButton(_ icon: String, _ title: String, _ mode: ScreenshotCaptureMode) -> some View {
-        Button { model.captureScreenshot(mode) } label: {
-            NooksiSymbol(name: icon, role: .tertiary, compact: true)
-        }
-        .buttonStyle(NooksiGlassIconButtonStyle(role: .tertiary, compact: true))
-        .help(title)
+        .buttonStyle(NooksiPillButtonStyle())
         .accessibilityLabel("Screenshot: \(title)")
     }
 
@@ -650,47 +543,69 @@ struct ScreenshotModuleView: View {
 // A real file-URL pasteboard writer works with Finder, upload targets and
 // document apps. It advertises a copy, never a move of the user's source file.
 struct ShelfFileDragSurface: NSViewRepresentable {
-    let url: URL
-    let available: Bool
+    let urls: [URL]
+    let label: String
+    var clicked: ((NSEvent.ModifierFlags) -> Void)?
+    var opened: (() -> Void)?
     var interactionChanged: (Bool) -> Void
 
     func makeNSView(context: Context) -> ShelfFileDragView { ShelfFileDragView() }
     func updateNSView(_ view: ShelfFileDragView, context: Context) {
-        view.url = available ? url : nil
+        view.urls = urls
+        view.clicked = clicked
+        view.opened = opened
         view.interactionChanged = interactionChanged
-        view.setAccessibilityLabel(url.lastPathComponent)
+        view.setAccessibilityLabel(label)
     }
 }
 
 final class ShelfFileDragView: NSView, NSDraggingSource {
-    var url: URL?
+    var urls: [URL] = []
+    var clicked: ((NSEvent.ModifierFlags) -> Void)?
+    var opened: (() -> Void)?
     var interactionChanged: ((Bool) -> Void)?
     private var downPoint: NSPoint?
     private var dragging = false
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        guard url != nil else { return }
         downPoint = convert(event.locationInWindow, from: nil)
         interactionChanged?(true)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard !dragging, let url, let downPoint,
-              FileManager.default.fileExists(atPath: url.path) else { return }
+        guard !dragging, let downPoint else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard hypot(point.x - downPoint.x, point.y - downPoint.y) >= 4 else { return }
-        let item = NSDraggingItem(pasteboardWriter: Self.pasteboardItem(for: url))
-        item.setDraggingFrame(bounds, contents: NSWorkspace.shared.icon(forFile: url.path))
+        let available = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !available.isEmpty else { return }
+        let items = available.enumerated().map { index, url in
+            let item = NSDraggingItem(pasteboardWriter: Self.pasteboardItem(for: url))
+            let preview = ThumbnailCache.image(for: url)
+            let image = preview ?? NSWorkspace.shared.icon(forFile: url.path)
+            // Slightly fanned out, so several files are recognisable as such.
+            item.setDraggingFrame(Self.previewFrame(for: image.size, around: point, index: index), contents: image)
+            return item
+        }
         dragging = true
-        beginDraggingSession(with: [item], event: event, source: self)
+        let session = beginDraggingSession(with: items, event: event, source: self)
+        session.draggingFormation = items.count > 1 ? .pile : .none
+        session.animatesToStartingPositionsOnCancelOrFail = true
     }
 
     override func mouseUp(with event: NSEvent) {
         guard !dragging else { return }
         downPoint = nil
         interactionChanged?(false)
-        if event.clickCount == 2, let url { NSWorkspace.shared.open(url) }
+        if event.clickCount == 2 { opened?() }
+        else if event.clickCount == 1 { clicked?(event.modifierFlags) }
+    }
+
+    static func previewFrame(for size: NSSize, around point: NSPoint, index: Int) -> NSRect {
+        let scale = 64 / max(size.width, size.height, 1)
+        let fitted = NSSize(width: size.width * scale, height: size.height * scale)
+        let offset = CGFloat(min(index, 5)) * 5
+        return NSRect(x: point.x - fitted.width / 2 + offset, y: point.y - fitted.height / 2 - offset, width: fitted.width, height: fitted.height)
     }
 
     static func pasteboardItem(for url: URL) -> NSPasteboardItem {
@@ -707,4 +622,16 @@ final class ShelfFileDragView: NSView, NSDraggingSource {
         downPoint = nil
         interactionChanged?(false)
     }
+}
+
+/// Finished thumbnails, shared between the grid and drag previews.
+@MainActor
+enum ThumbnailCache {
+    private static let images: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 100
+        return cache
+    }()
+    static func image(for url: URL) -> NSImage? { images.object(forKey: url.path as NSString) }
+    static func store(_ image: NSImage, for url: URL) { images.setObject(image, forKey: url.path as NSString) }
 }
