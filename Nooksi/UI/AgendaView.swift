@@ -78,7 +78,9 @@ struct AgendaView: View {
                     ForEach(events) { event in
                         if event.id == events.first?.id, event.isAllDay { Text("Ganztägig").foregroundStyle(PremiumDesignTokens.secondary) }
                         if Calendar.current.isDateInToday(selectedDay), event.id == events.first(where: { !$0.isAllDay && $0.end > now })?.id {
-                            Label("Jetzt", systemImage: "circle.fill").foregroundStyle(PremiumDesignTokens.interactive)
+                            Text(event.start <= now ? String(localized: "Jetzt") : String(localized: "Als Nächstes"))
+                                .font(NooksiTypography.font(size: 12, weight: .semibold))
+                                .foregroundStyle(PremiumDesignTokens.secondary)
                         }
                         eventRow(event)
                     }

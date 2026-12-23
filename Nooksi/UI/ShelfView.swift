@@ -56,7 +56,7 @@ struct ShelfView: View {
                             }
                             .help("Ziehe von hier alle Dateien auf einmal heraus")
                     }
-                    Button { model.chooseFiles() } label: { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)) }
+                    Button { model.chooseFiles() } label: { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).quietSymbol() }
                         .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
                         .help("Datei auswählen").accessibilityLabel("Datei auswählen")
                 }
@@ -64,7 +64,7 @@ struct ShelfView: View {
                     Button {
                         if selection == .shelf { model.shelf.clear(policy: model.settings.shelfRetention) }
                         else { clipboard.clear() }
-                    } label: { Image(systemName: "trash").font(.system(size: 12, weight: .semibold)) }
+                    } label: { Image(systemName: "trash").font(.system(size: 12, weight: .semibold)).quietSymbol() }
                         .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
                         .help("Liste leeren – Originaldateien bleiben erhalten").accessibilityLabel(String(localized: "clear"))
                 }
@@ -91,7 +91,7 @@ struct ShelfView: View {
                         Text(model.isFileDragActive ? "Jetzt loslassen" : "Dateien hier ablegen")
                             .font(NooksiTypography.font(size: 12, weight: .medium))
                     }
-                    .foregroundStyle(.white.opacity(model.isFileDragActive ? 0.72 : 0.34))
+                    .foregroundStyle(.white.opacity(model.isFileDragActive ? 0.9 : 0.62))
                 } else {
                     ScrollView {
                         LazyVGrid(

@@ -36,7 +36,7 @@ private struct PlayerView: View {
                     // Video thumbnails keep their wide format.
                     .frame(width: proxy.size.height * min(max(artwork.aspectRatio, 1), 1.55), height: proxy.size.height)
                     .shadow(color: tint.opacity(0.28), radius: 14, y: 3)
-                    .scaleEffect(media.isPlaying || reduceMotion ? 1 : 0.95)
+                    .scaleEffect(media.isPlaying || reduceMotion ? 1 : 0.95, anchor: .leading)
                     .animation(reduceMotion ? nil : NooksiMotion.container, value: media.isPlaying)
                 VStack(alignment: .leading, spacing: 0) {
                     titles
@@ -121,7 +121,7 @@ private struct PlayerView: View {
                 Button(action: model.toggleSystemMute) {
                     Image(systemName: level <= 0.001 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: level)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(PremiumDesignTokens.secondary)
+                        .quietSymbol()
                 }
                 .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
                 .help(model.systemAudio.isMuted ? "Ton einschalten" : "Stummschalten")
@@ -149,7 +149,7 @@ private struct PlayerView: View {
         } label: {
             Image(systemName: model.systemAudio.transport.symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(PremiumDesignTokens.secondary)
+                .quietSymbol()
                 .frame(width: 27, height: 27)
                 .contentShape(Rectangle())
         }

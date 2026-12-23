@@ -381,7 +381,7 @@ final class AppModel: ObservableObject {
 
     var audioOutputDevices: [AudioOutputDevice] { systemMonitor.outputDevices() }
 
-    private func receiveMediaSnapshot(_ snapshot: MediaSnapshot, now: Date = Date()) {
+    func receiveMediaSnapshot(_ snapshot: MediaSnapshot, now: Date = Date()) {
         mediaSession.receive(snapshot, now: now)
         publishMediaPresentation()
         scheduleMediaExpiration(now: now)

@@ -318,6 +318,14 @@ extension View {
     }
 }
 
+extension View {
+    /// Dims a symbol as a whole. Colours with opacity would dim the layers of
+    /// different symbols unevenly.
+    func quietSymbol(isActive: Bool = false) -> some View {
+        symbolRenderingMode(.monochrome).foregroundStyle(Color.white).opacity(isActive ? 1 : 0.55)
+    }
+}
+
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

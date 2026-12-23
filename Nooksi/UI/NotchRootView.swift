@@ -192,7 +192,7 @@ struct IslandNavigationBar: View {
                 Button { model.send(.selectModule(module)) } label: {
                     Image(systemName: module.symbol)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(module == selected ? PremiumDesignTokens.text : PremiumDesignTokens.tertiary)
+                        .quietSymbol(isActive: module == selected)
                         .overlay(alignment: .topTrailing) {
                             if module == .shelf, !model.shelf.items.isEmpty {
                                 Circle().fill(PremiumDesignTokens.interactive).frame(width: 5, height: 5).offset(x: 5, y: -2)
@@ -210,7 +210,7 @@ struct IslandNavigationBar: View {
                 Button { model.send(.pinToggled) } label: {
                     Image(systemName: model.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(model.isPinned ? PremiumDesignTokens.text : PremiumDesignTokens.tertiary)
+                        .quietSymbol(isActive: model.isPinned)
                 }
                 .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
                 .help(model.isPinned ? "Nicht mehr anheften" : "Offen halten")
@@ -256,7 +256,7 @@ struct IslandNavigationBar: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(PremiumDesignTokens.tertiary)
+                .quietSymbol()
                 .frame(width: 27, height: 27)
                 .contentShape(Rectangle())
         }
