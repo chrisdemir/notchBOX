@@ -125,16 +125,6 @@ struct NotchStateReducerTests {
         #expect(reducer.reduce(.activity(activity)) == .expanded(.media))
     }
 
-    @Test func systemVolumeActivityNeverChangesPresentationState() {
-        var reducer = NotchStateReducer()
-        #expect(reducer.reduce(.activity(.system(kind: .volume, value: 0.5))) == .idle)
-        #expect(reducer.reduce(.activity(.system(kind: .mute, value: 0))) == .idle)
-
-        _ = reducer.reduce(.clicked)
-        #expect(reducer.reduce(.activity(.system(kind: .volume, value: 0.8))) == .expanded(.media))
-        #expect(reducer.reduce(.activity(.system(kind: .mute, value: 1))) == .expanded(.media))
-    }
-
     @Test func cancelledDragRestoresThePreviousModule() {
         var reducer = NotchStateReducer()
         _ = reducer.reduce(.hoverChanged(true))

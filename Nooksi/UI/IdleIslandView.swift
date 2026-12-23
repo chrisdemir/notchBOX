@@ -36,23 +36,18 @@ struct IdleIslandView: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             Group {
-                if model.showsVolume {
-                    volume.transition(.opacity)
-                } else {
-                    switch Self.content(model: model, now: context.date) {
-                    case .media(let media): mediaRow(media).transition(.opacity)
-                    case .agenda(let event): agendaRow(event, now: context.date).transition(.opacity)
-                    case .clock: clockRow(context.date).transition(.opacity)
-                    case .shortcuts(let modules): shortcutsRow(modules)
-                    case nil: Color.clear.allowsHitTesting(false)
-                    }
+                switch Self.content(model: model, now: context.date) {
+                case .media(let media): mediaRow(media).transition(.opacity)
+                case .agenda(let event): agendaRow(event, now: context.date).transition(.opacity)
+                case .clock: clockRow(context.date).transition(.opacity)
+                case .shortcuts(let modules): shortcutsRow(modules)
+                case nil: Color.clear.allowsHitTesting(false)
                 }
             }
             .padding(.horizontal, CGFloat(model.settings.displaySettings.shoulderWidth) + Self.edgePadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(NooksiTypography.font(size: 12, weight: .medium))
-        .animation(reduceMotion ? nil : NooksiMotion.content, value: model.showsVolume)
         .animation(reduceMotion ? nil : NooksiMotion.content, value: model.isPointerInside)
         .animation(reduceMotion ? nil : NooksiMotion.content, value: model.media.playbackIdentifier)
         .accessibilityElement(children: .contain)
@@ -77,14 +72,7 @@ struct IdleIslandView: View {
     }
 
     private func playbackButton(_ symbol: String, label: LocalizedStringKey, command: MediaCommand) -> some View {
-        Button { model.mediaCommand(command) } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .bold))
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(IdlePlaybackButtonStyle(tint: artwork.palette.color, height: height))
-        .help(label)
-        .accessibilityLabel(label)
+        IdlePlaybackButton(symbol: symbol, label: label, tint: artwork.palette.color, height: height) { model.mediaCommand(command) }
     }
 
     private func agendaRow(_ event: CalendarEventSnapshot, now: Date) -> some View {
@@ -129,21 +117,113 @@ struct IdleIslandView: View {
             }
         }
     }
+}
 
-    private var volume: some View {
-        let level = model.systemAudio.isMuted ? 0 : model.systemVolume
-        return HStack(spacing: 9) {
-            Image(systemName: level <= 0.001 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: level)
-                .frame(width: 20)
-            NooksiProgress(value: level).frame(height: 4)
-            Text("\(Int((level * 100).rounded()))")
-                .monospacedDigit()
-                .foregroundStyle(PremiumDesignTokens.secondary)
-                .frame(width: 24, alignment: .trailing)
+/// The closed island on a Mac with a camera housing: one small element on each
+/// side and nothing below, so it takes no more height than the housing.
+struct HousingSidesView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject private var calendar: CalendarService
+    @ObservedObject private var weather: WeatherService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let artwork: ResolvedArtwork
+
+    init(model: AppModel, artwork: ResolvedArtwork) {
+        self.model = model
+        self.artwork = artwork
+        _calendar = ObservedObject(wrappedValue: model.calendar)
+        _weather = ObservedObject(wrappedValue: model.weather)
+    }
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            HStack(spacing: 0) {
+                side(model.notchAccessories.leading, now: context.date)
+                Color.clear.frame(width: model.currentNotchSize.width).allowsHitTesting(false)
+                side(model.notchAccessories.trailing, now: context.date)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Pauses and events also run out without any other change.
+            .onChange(of: context.date) { _, now in model.updateNotchAccessories(now: now) }
         }
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Lautstärke \(Int((level * 100).rounded())) Prozent")
+        .font(NooksiTypography.font(size: 12, weight: .semibold))
+        .animation(reduceMotion ? nil : NooksiMotion.content, value: model.media.isPlaying)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func side(_ accessory: NotchAccessory, now: Date) -> some View {
+        element(accessory, now: now)
+            .frame(width: accessory.width, height: model.currentNotchSize.height)
+    }
+
+    @ViewBuilder private func element(_ accessory: NotchAccessory, now: Date) -> some View {
+        let height = model.currentNotchSize.height
+        let isPlaying = model.media.isPlaying
+        switch accessory {
+        case .none:
+            Color.clear.allowsHitTesting(false)
+        case .waveform:
+            EqualizerBars(color: artwork.palette.color, isPlaying: isPlaying)
+                .frame(width: 20, height: 14)
+                .opacity(isPlaying ? 1 : 0.6)
+                .allowsHitTesting(false)
+        case .cover:
+            CoverView(artwork: artwork, cornerRadius: 5)
+                .frame(width: min(22, height - 9), height: min(22, height - 9))
+                .opacity(isPlaying ? 1 : 0.6)
+                .allowsHitTesting(false)
+        case .playPause:
+            IdlePlaybackButton(
+                symbol: isPlaying ? "pause.fill" : "play.fill", label: isPlaying ? "Pause" : "Wiedergabe",
+                tint: artwork.palette.color, height: height
+            ) { model.mediaCommand(.playPause) }
+        case .next:
+            IdlePlaybackButton(symbol: "forward.end.fill", label: "Nächster Titel", tint: artwork.palette.color, height: height) {
+                model.mediaCommand(.next)
+            }
+        case .agenda:
+            if let event = AmbientNotchResolver.nextEvent(calendar.events, now: now) {
+                Button { model.send(.openExpanded(.agenda)) } label: {
+                    HStack(spacing: 5) {
+                        Circle().fill(Color(rgb: event.color)).frame(width: 6, height: 6)
+                        Text(Self.shortTime(to: event, now: now)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PremiumPressButtonStyle())
+                .help(event.title)
+                .accessibilityLabel("\(event.title), \(AgendaLogic.countdown(to: event, now: now))")
+            }
+        case .weather:
+            if let current = weather.current { WeatherLabel(weather: current).allowsHitTesting(false) }
+        }
+    }
+
+    /// "Jetzt", "12 min" or the start time; there is no room for more.
+    static func shortTime(to event: CalendarEventSnapshot, now: Date) -> String {
+        if event.start <= now { return String(localized: "Jetzt") }
+        let minutes = Int(ceil(event.start.timeIntervalSince(now) / 60))
+        return minutes < 60 ? "\(minutes) min" : event.start.formatted(date: .omitted, time: .shortened)
+    }
+}
+
+struct IdlePlaybackButton: View {
+    let symbol: String
+    let label: LocalizedStringKey
+    let tint: Color
+    let height: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(IdlePlaybackButtonStyle(tint: tint, height: height))
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 

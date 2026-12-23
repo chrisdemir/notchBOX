@@ -85,21 +85,31 @@ final class OverlayCoordinator {
     /// The closed island including its growth under the pointer.
     private var idleIslandExtent: (screen: NSScreen, extent: ClosedRange<CGFloat>)? {
         guard let profile, model.settings.menuBarAvoidsIsland, !profile.hasPhysicalNotch,
-              model.settings.displaySettings.artificialNotchVisible, model.currentNotchSize.height > 5 else { return nil }
-        let halfWidth = (model.currentNotchSize.width + NotchGeometry.hoverGrowth.width) / 2 + 2
+              model.currentDisplayHasPhysicalNotch || model.settings.displaySettings.artificialNotchVisible, model.currentNotchSize.height > 5 else { return nil }
         let center = profile.screen.frame.midX
+        if model.currentDisplayHasPhysicalNotch {
+            // A housing chosen by hand. The chosen sides count even while they
+            // are empty, so the menu bar does not move with every pause.
+            let sides = model.settings.displaySettings.notchAccessories
+            let halfWidth = model.currentNotchSize.width / 2 + NotchGeometry.housingShoulder + 2
+            return (profile.screen, (center - halfWidth - sides.leading.width)...(center + halfWidth + sides.trailing.width))
+        }
+        let halfWidth = (model.currentNotchSize.width + NotchGeometry.hoverGrowth.width) / 2 + 2
         return (profile.screen, (center - halfWidth)...(center + halfWidth))
     }
 
     private var pointerRegion: PointerRegion? {
         guard let profile, panel.isVisible else { return nil }
         let settings = model.settings.displaySettings
+        let geometry = model.geometry
         return PointerRegion(
-            topCenter: CGPoint(x: profile.screen.frame.midX, y: profile.screen.frame.maxY),
-            size: model.geometry.size,
-            shoulderWidth: settings.artificialShape == .notch || profile.hasPhysicalNotch ? settings.shoulderWidth : 0,
-            minimumHeight: model.geometry.size.height < settings.activationHeight ? settings.activationHeight : 0,
-            controlsWidth: model.idleControlsWidth
+            topCenter: CGPoint(x: profile.screen.frame.midX + geometry.centerOffset, y: profile.screen.frame.maxY),
+            size: geometry.size,
+            shoulderWidth: geometry.shoulder
+                ?? (settings.artificialShape == .notch || model.currentDisplayHasPhysicalNotch ? settings.shoulderWidth : 0),
+            minimumHeight: geometry.size.height < settings.activationHeight ? settings.activationHeight : 0,
+            controlsWidth: model.idleControlsWidth,
+            leadingControlsWidth: model.idleLeadingControlsWidth
         )
     }
 
@@ -109,14 +119,15 @@ final class OverlayCoordinator {
         self.profile = profile
         model.settings.selectDisplay(id: profile.id)
         let settings = model.settings.displaySettings
+        let usesPhysicalLayout = profile.usesPhysicalLayout(settings: settings)
         model.updateDisplay(
-            hasPhysicalNotch: profile.hasPhysicalNotch,
+            hasPhysicalNotch: usesPhysicalLayout,
             notchSize: profile.notchSize(settings: settings),
             screenSize: screen.frame.size,
             scale: screen.backingScaleFactor
         )
         let size = NotchGeometry.panelSize(
-            hasPhysicalNotch: profile.hasPhysicalNotch,
+            hasPhysicalNotch: usesPhysicalLayout,
             notchSize: profile.notchSize(settings: settings),
             settings: settings,
             screenSize: screen.frame.size

@@ -91,7 +91,7 @@ struct AgendaTests {
         #expect(migrated.preferredModule == .agenda)
         #expect(migrated.modules.map(\.id) == [.agenda, .screenshots, .files, .media])
         #expect(!migrated.module(.agenda).isEnabled)
-        #expect(!migrated.audio.showHUD)
+        #expect(!migrated.audio.showsSystemStatus)
         #expect(migrated.hoverDelay == 0.77)
         #expect(migrated.displaySettings.materialStrength == 0.04)
         #expect(migrated.displaySettings.gradientStrength == 0.035)

@@ -245,31 +245,3 @@ struct AgendaView: View {
         }
     }
 }
-
-struct AgendaSettingsView: View {
-    @ObservedObject private var service: CalendarService
-    @ObservedObject private var settings: AppSettingsStore
-    init(model: AppModel) { _service = ObservedObject(wrappedValue: model.calendar); _settings = ObservedObject(wrappedValue: model.settings) }
-    var body: some View {
-        Section("Agenda") {
-            Button(service.access == .available ? "Kalender öffnen" : "Kalender verbinden") {
-                if service.access == .available { service.openCalendar() }
-                else if service.access == .notDetermined { Task { await service.requestAccess() } }
-                else { service.openPrivacy() }
-            }
-            Toggle("Terminhinweise", isOn: Binding(get: { settings.agenda.automaticHints }, set: { settings.agenda.automaticHints = $0 }))
-            Picker("Vorlauf", selection: Binding(get: { settings.agenda.leadMinutes }, set: { settings.agenda.leadMinutes = $0 })) {
-                ForEach([5, 10, 15, 30], id: \.self) { Text("\($0) min").tag($0) }
-            }
-            ForEach(service.calendars) { calendar in
-                Toggle(calendar.title, isOn: Binding(get: { settings.agenda.selectedCalendarIDs?.contains(calendar.id) ?? true }, set: { enabled in
-                    var selected = settings.agenda.selectedCalendarIDs ?? service.calendars.map(\.id)
-                    selected.removeAll { $0 == calendar.id }
-                    if enabled { selected.append(calendar.id) }
-                    settings.agenda.selectedCalendarIDs = selected
-                }))
-            }
-            Button("Alle Kalender verwenden") { settings.agenda.selectedCalendarIDs = nil }
-        }
-    }
-}

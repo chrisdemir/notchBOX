@@ -24,8 +24,8 @@ struct NotchRootView: View {
         let geometry = model.geometry
         let shape = NotchShape(
             radius: geometry.cornerRadius,
-            shoulderWidth: CGFloat(display.shoulderWidth),
-            shoulderDepth: CGFloat(display.shoulderDepth),
+            shoulderWidth: geometry.shoulder ?? CGFloat(display.shoulderWidth),
+            shoulderDepth: geometry.shoulder ?? CGFloat(display.shoulderDepth),
             style: model.currentDisplayHasPhysicalNotch ? .notch : display.artificialShape
         )
         ZStack(alignment: .top) {
@@ -53,6 +53,7 @@ struct NotchRootView: View {
         .compositingGroup()
         .shadow(color: .black.opacity(isIdle ? 0 : display.shadowStrength), radius: isIdle ? 0 : 18, y: isIdle ? 0 : 8)
         .opacity(isVisible ? 1 : 0)
+        .offset(x: geometry.centerOffset)
         .animation(animation, value: geometry)
         .animation(animation, value: model.state)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -81,14 +82,17 @@ struct NotchRootView: View {
 
     private var isVisible: Bool {
         guard isIdle else { return true }
-        return !model.currentDisplayHasPhysicalNotch && display.artificialNotchVisible
+        return model.currentDisplayHasPhysicalNotch ? !model.notchAccessories.isEmpty : display.artificialNotchVisible
     }
 
     @ViewBuilder private var content: some View {
         switch model.state {
         case .idle:
-            IdleIslandView(model: model, artwork: artwork)
-                .transition(contentTransition)
+            if model.currentDisplayHasPhysicalNotch {
+                HousingSidesView(model: model, artwork: artwork).transition(contentTransition)
+            } else {
+                IdleIslandView(model: model, artwork: artwork).transition(contentTransition)
+            }
         case .glance(let activity):
             ActivityGlanceView(model: model, fallback: activity)
                 .padding(.horizontal, CGFloat(display.shoulderWidth) + 18)

@@ -44,7 +44,7 @@ struct MediaHeroView: View {
         guard !model.media.title.isEmpty else { return false }
         switch model.state {
         case .idle:
-            guard !model.showsVolume, !model.currentDisplayHasPhysicalNotch else { return false }
+            guard !model.currentDisplayHasPhysicalNotch else { return false }
             if case .media = IdleIslandView.content(model: model, now: Date()) { return true }
             return false
         case .expanded(let module): return module == .media

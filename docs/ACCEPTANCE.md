@@ -10,7 +10,7 @@ Run this matrix after installing Xcode 26 and selecting a personal signing team.
 
 ## Interaction matrix
 
-- Physical-notch Mac: idle must add no visible black pixels outside the camera housing.
+- Physical-notch Mac: idle continues the camera housing to the left and right only, never below it, and adds nothing while there is nothing to show.
 - No-notch Mac/display: set idle height to 0 and verify hover, ⌥⌘N, and file drop still open the overlay.
 - Move rapidly across the activation boundary during every transition; the panel must reverse from its current frame without flashing.
 - Drop one and multiple files from Finder, across Spaces, from full-screen apps, and with Stage Manager enabled. Drag them back out and confirm source files remain unchanged.
@@ -21,7 +21,7 @@ Run this matrix after installing Xcode 26 and selecting a personal signing team.
 - Verify file context actions and ZIP export; no action may alter, move, overwrite, or delete the source.
 - Test Apple Music and Spotify plus browser media from YouTube, Suno, TikTok, and another HTML5 audio/video site in Safari, Chrome, Brave, Edge, Firefox, and Arc where installed. Allow the one-time browser Automation prompt. Verify title, channel/artist, browser source, artwork, play/pause, seek, and playlist navigation when the browser exposes those commands. Safari and Chromium browsers additionally provide tab title/source fallback when MediaRemote metadata is unavailable. Disconnect the MediaRemote bridge in a debug build and verify Music/Spotify fallback behavior.
   No browser setting is needed. “Allow JavaScript from Apple Events” only matters for the AppleScript fallback when the media helper is unavailable.
-- Change volume, mute, and brightness. Native macOS HUD and nooksi glance should both appear.
+- Change volume, mute, and brightness. Only the native macOS HUD appears.
 - Repeat at 60 Hz and 120 Hz, all available display scaling modes, and with Reduce Motion enabled.
 - Restart each Mac and verify its display-specific geometry is retained without overwriting the other Mac.
 

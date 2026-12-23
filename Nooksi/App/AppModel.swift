@@ -17,8 +17,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var mediaPausedSince: Date?
     @Published private(set) var hasCompletedInitialMediaLookup = false
     @Published private(set) var isPointerInside = false
-    @Published private(set) var showsVolume = false
     @Published private(set) var currentDisplayHasPhysicalNotch = false
+    /// What stands beside the camera housing right now.
+    @Published private(set) var notchAccessories = NotchAccessories.empty
     @Published private(set) var currentNotchSize = CGSize(width: 320, height: 30)
     @Published private(set) var currentScreenSize = CGSize(width: 1440, height: 900)
     @Published private(set) var currentDisplayScale: CGFloat = 2
@@ -56,7 +57,6 @@ final class AppModel: ObservableObject {
     private var hoverExitTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
     private var dragExitTask: Task<Void, Never>?
-    private var volumeTask: Task<Void, Never>?
     private var dropConfirmationTask: Task<Void, Never>?
     private var expiryTask: Task<Void, Never>?
     private var visibleMediaRefreshTask: Task<Void, Never>?
@@ -84,6 +84,7 @@ final class AppModel: ObservableObject {
             hasPhysicalNotch: currentDisplayHasPhysicalNotch,
             notchSize: currentNotchSize,
             settings: settings.displaySettings,
+            accessories: notchAccessories,
             shelfRows: shelfRows,
             agendaHeight: agendaHeight,
             screenSize: currentScreenSize
@@ -111,6 +112,23 @@ final class AppModel: ObservableObject {
         if currentNotchSize != notchSize { currentNotchSize = notchSize }
         if currentScreenSize != screenSize { currentScreenSize = screenSize }
         if currentDisplayScale != scale { currentDisplayScale = scale }
+        updateNotchAccessories()
+    }
+
+    /// Without anything to show, a side gives its room back to the menu bar.
+    func updateNotchAccessories(now: Date = Date()) {
+        var result = NotchAccessories.empty
+        if currentDisplayHasPhysicalNotch {
+            let hasMedia = !media.title.isEmpty && isModuleEnabled(.media)
+                && AmbientNotchResolver.isRecent(media, pausedSince: mediaPausedSince, now: now)
+            let hasEvent = isModuleEnabled(.agenda) && AmbientNotchResolver.nextEvent(calendar.events, now: now) != nil
+            func resolve(_ accessory: NotchAccessory) -> NotchAccessory {
+                accessory.isAvailable(hasMedia: hasMedia, hasEvent: hasEvent, hasWeather: weather.current != nil) ? accessory : .none
+            }
+            let chosen = settings.displaySettings.notchAccessories
+            result = .init(leading: resolve(chosen.leading), trailing: resolve(chosen.trailing))
+        }
+        if notchAccessories != result { notchAccessories = result }
     }
 
     func start() {
@@ -130,6 +148,9 @@ final class AppModel: ObservableObject {
             change.sink { [weak self] _ in
                 if self?.state == .expanded(.agenda) { self?.objectWillChange.send() }
             }.store(in: &cancellables)
+        }
+        for change in [calendar.objectWillChange.eraseToAnyPublisher(), weather.objectWillChange.eraseToAnyPublisher()] {
+            change.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateNotchAccessories() }.store(in: &cancellables)
         }
         clipboard.$entries.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             if self?.showsClipboard == true { self?.objectWillChange.send() }
@@ -215,16 +236,9 @@ final class AppModel: ObservableObject {
         }
         systemMonitor.onActivity = { [weak self] activity in
             guard let self else { return }
-            let isVolumeChange = activity.id == "system.volume" || activity.id == "system.mute"
-            if isVolumeChange {
-                if let value = activity.value { self.systemVolume = value }
-                self.systemAudio = self.systemMonitor.currentAudioSnapshot()
-                self.flashVolume()
-                return
-            }
             self.activities.upsert(activity)
             self.ensureActivityTicker()
-            if self.settings.audio.showHUD {
+            if self.settings.audio.showsSystemStatus {
                 self.send(.activity(activity))
             }
         }
@@ -264,7 +278,6 @@ final class AppModel: ObservableObject {
         hoverExitTask?.cancel()
         closeTask?.cancel()
         dragExitTask?.cancel()
-        volumeTask?.cancel()
         dropConfirmationTask?.cancel()
         expiryTask?.cancel()
         visibleMediaRefreshTask?.cancel()
@@ -346,11 +359,21 @@ final class AppModel: ObservableObject {
 
     /// Width of the playback buttons in the closed island, zero without media.
     var idleControlsWidth: CGFloat {
-        guard state == .idle, !currentDisplayHasPhysicalNotch,
-              case .media = IdleIslandView.content(model: self, now: Date()) else { return 0 }
+        guard state == .idle else { return 0 }
+        if currentDisplayHasPhysicalNotch { return Self.controlsWidth(of: notchAccessories.trailing) }
+        guard case .media = IdleIslandView.content(model: self, now: Date()) else { return 0 }
         let count: CGFloat = currentNotchSize.width >= IdleIslandView.detailWidth ? 2 : 1
         return CGFloat(settings.displaySettings.shoulderWidth) + NotchGeometry.idleControlInset
             + count * NotchGeometry.idleControlWidth
+    }
+
+    /// The same left of a camera housing.
+    var idleLeadingControlsWidth: CGFloat {
+        state == .idle && currentDisplayHasPhysicalNotch ? Self.controlsWidth(of: notchAccessories.leading) : 0
+    }
+
+    private static func controlsWidth(of accessory: NotchAccessory) -> CGFloat {
+        accessory.isControl ? NotchGeometry.housingShoulder + accessory.width : 0
     }
 
     func addFiles(_ urls: [URL]) {
@@ -402,21 +425,8 @@ final class AppModel: ObservableObject {
         guard systemAudio.canSetVolume else { return false }
         if step > 0, systemAudio.isMuted { toggleSystemMute() }
         setSystemVolume(min(max(systemVolume + step, 0), 1))
-        flashVolume()
         restartDwell()
         return true
-    }
-
-    /// Briefly shows the level inside the idle island.
-    private func flashVolume() {
-        guard settings.audio.showHUD, state == .idle else { return }
-        volumeTask?.cancel()
-        if !showsVolume { showsVolume = true }
-        volumeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.4))
-            guard !Task.isCancelled else { return }
-            self?.showsVolume = false
-        }
     }
 
     func setSystemVolume(_ value: Double) {
@@ -454,6 +464,7 @@ final class AppModel: ObservableObject {
         // Players repeat identical data; avoid redrawing for it.
         if media != snapshot { media = snapshot }
         if mediaPausedSince != mediaSession.pausedSince { mediaPausedSince = mediaSession.pausedSince }
+        updateNotchAccessories()
 
         if snapshot.title.isEmpty {
             activities.remove(id: "media.current")
@@ -656,7 +667,8 @@ final class AppModel: ObservableObject {
                 Gerät: \(DeviceIdentity.current)
                 Zustand: \(self.stateLogLabel)
                 Displayziel: \(self.settings.displayTarget.rawValue)
-                Physische Notch: \(self.currentDisplayHasPhysicalNotch)
+                Notch-Modus: \(self.settings.displaySettings.notchMode.rawValue)
+                Anordnung an echter Notch: \(self.currentDisplayHasPhysicalNotch)
                 Shelf-Elemente: \(self.shelf.items.count)
                 Medienquelle: \(self.media.source)
                 Audioausgabe: \(self.systemAudio.deviceName)

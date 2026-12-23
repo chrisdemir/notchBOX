@@ -13,16 +13,70 @@ enum ArtificialShape: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Whether nooksi extends a camera housing or draws an island of its own.
+enum NotchMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case automatic, physical, artificial
+    var id: String { rawValue }
+
+    func usesPhysicalLayout(detected: Bool) -> Bool {
+        switch self {
+        case .automatic: detected
+        case .physical: true
+        case .artificial: false
+        }
+    }
+}
+
+/// What can stand beside a camera housing while the island is closed.
+enum NotchAccessory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none, waveform, cover, playPause, next, agenda, weather
+    var id: String { rawValue }
+
+    /// Fixed, so the island never changes its width while a text changes.
+    var width: CGFloat {
+        switch self {
+        case .none: 0
+        case .waveform, .playPause, .next: NotchGeometry.idleControlWidth
+        case .cover: 36
+        case .agenda: 68
+        case .weather: 60
+        }
+    }
+
+    /// Resting on a playback button must not open the island.
+    var isControl: Bool { self == .playPause || self == .next }
+
+    func isAvailable(hasMedia: Bool, hasEvent: Bool, hasWeather: Bool) -> Bool {
+        switch self {
+        case .none: false
+        case .waveform, .cover, .playPause, .next: hasMedia
+        case .agenda: hasEvent
+        case .weather: hasWeather
+        }
+    }
+}
+
+/// The two sides of a camera housing. Sides with nothing to show take no room.
+struct NotchAccessories: Codable, Equatable, Sendable {
+    var leading = NotchAccessory.none
+    var trailing = NotchAccessory.none
+    static let empty = Self()
+
+    var isEmpty: Bool { self == .empty }
+    /// How far the middle of the island lies beside the middle of the housing.
+    var centerOffset: CGFloat { (trailing.width - leading.width) / 2 }
+}
+
 enum AmbientNotchMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case smart, media, agenda, shortcuts, off
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .smart: "Smart"
-        case .media: "Medien"
-        case .agenda: "Agenda"
-        case .shortcuts: "Shortlinks"
-        case .off: "Aus"
+        case .smart: String(localized: "Smart")
+        case .media: String(localized: "Medien")
+        case .agenda: String(localized: "Agenda")
+        case .shortcuts: String(localized: "Shortlinks")
+        case .off: String(localized: "Aus")
         }
     }
 }
@@ -51,10 +105,8 @@ enum AmbientNotchResolver {
     ) -> AmbientNotchContent? {
         guard !hasPhysicalNotch, mode != .off else { return nil }
         let hasMedia = !media.title.isEmpty && enabledModules.contains(.media)
-        let isRecent = media.isPlaying
-            || (mediaPausedSince.map { now.timeIntervalSince($0) < pausedMediaLifetime } ?? true)
-        let event = AgendaLogic.next(events, now: now)
-            .flatMap { $0.start.timeIntervalSince(now) < agendaHorizon ? $0 : nil }
+        let isRecent = isRecent(media, pausedSince: mediaPausedSince, now: now)
+        let event = nextEvent(events, now: now)
         switch mode {
         case .smart:
             if hasMedia, isRecent { return .media(media) }
@@ -64,6 +116,14 @@ enum AmbientNotchResolver {
         case .shortcuts: return enabledModules.isEmpty ? .clock : .shortcuts(enabledModules)
         case .off: return nil
         }
+    }
+
+    static func isRecent(_ media: MediaSnapshot, pausedSince: Date?, now: Date) -> Bool {
+        media.isPlaying || (pausedSince.map { now.timeIntervalSince($0) < pausedMediaLifetime } ?? true)
+    }
+
+    static func nextEvent(_ events: [CalendarEventSnapshot], now: Date) -> CalendarEventSnapshot? {
+        AgendaLogic.next(events, now: now).flatMap { $0.start.timeIntervalSince(now) < agendaHorizon ? $0 : nil }
     }
 }
 
@@ -77,6 +137,9 @@ struct DisplaySettings: Codable, Equatable {
     var artificialNotchVisible: Bool = true
     var artificialNotchWidth: Double = 320
     var ambientNotchMode: AmbientNotchMode = .smart
+    var notchMode: NotchMode = .automatic
+    /// Shown left and right of a camera housing while the island is closed.
+    var notchAccessories = NotchAccessories(leading: .waveform, trailing: .playPause)
     var shoulderWidth: Double = 12
     var shoulderDepth: Double = 12
     var cornerRadius: Double = 28
@@ -94,6 +157,7 @@ struct DisplaySettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case idleHeight, matchesMenuBar, activationHeight, expandedScale, artificialShape, artificialNotchVisible, artificialNotchWidth, ambientNotchMode
+        case notchMode, notchAccessories
         case shoulderWidth, shoulderDepth, cornerRadius, opacity, shadowStrength, animationSpeed, springIntensity
         case expandedWidth, expandedHeight, materialStrength, gradientStrength, coverGlow
     }
@@ -108,6 +172,9 @@ struct DisplaySettings: Codable, Equatable {
         artificialNotchVisible = try values.decodeIfPresent(Bool.self, forKey: .artificialNotchVisible) ?? true
         artificialNotchWidth = try values.decodeIfPresent(Double.self, forKey: .artificialNotchWidth) ?? 320
         ambientNotchMode = try values.decodeIfPresent(AmbientNotchMode.self, forKey: .ambientNotchMode) ?? .smart
+        notchMode = try values.decodeIfPresent(NotchMode.self, forKey: .notchMode) ?? .automatic
+        notchAccessories = try values.decodeIfPresent(NotchAccessories.self, forKey: .notchAccessories)
+            ?? .init(leading: .waveform, trailing: .playPause)
         shoulderWidth = try values.decodeIfPresent(Double.self, forKey: .shoulderWidth) ?? 12
         shoulderDepth = try values.decodeIfPresent(Double.self, forKey: .shoulderDepth) ?? 12
         cornerRadius = try values.decodeIfPresent(Double.self, forKey: .cornerRadius) ?? 28
@@ -150,8 +217,11 @@ private extension Comparable {
 struct DisplayProfile: Identifiable, Equatable {
     let id: String
     let screen: NSScreen
+    /// Detected by macOS, whatever the settings say.
     let hasPhysicalNotch: Bool
     let notchWidth: CGFloat
+    /// Width of a common housing, used where none can be measured.
+    static let typicalNotchWidth: CGFloat = 185
 
     static func make(screen: NSScreen) -> DisplayProfile {
         let number = screen.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID ?? 0
@@ -161,7 +231,7 @@ struct DisplayProfile: Identifiable, Equatable {
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             width = max(0, right.minX - left.maxX)
         } else {
-            width = 180
+            width = typicalNotchWidth
         }
         return .init(id: uuid, screen: screen, hasPhysicalNotch: hasNotch, notchWidth: max(140, width))
     }
@@ -172,8 +242,14 @@ struct DisplayProfile: Identifiable, Equatable {
         return visible > 5 ? visible : max(24, NSStatusBar.system.thickness)
     }
 
+    func usesPhysicalLayout(settings: DisplaySettings) -> Bool {
+        settings.notchMode.usesPhysicalLayout(detected: hasPhysicalNotch)
+    }
+
     func notchSize(settings: DisplaySettings) -> CGSize {
-        if hasPhysicalNotch { return .init(width: notchWidth, height: max(1, screen.safeAreaInsets.top)) }
+        if usesPhysicalLayout(settings: settings) {
+            return .init(width: notchWidth, height: hasPhysicalNotch ? max(1, screen.safeAreaInsets.top) : menuBarHeight)
+        }
         let height = settings.matchesMenuBar ? menuBarHeight : CGFloat(settings.idleHeight)
         return .init(width: CGFloat(settings.artificialNotchWidth), height: height)
     }
@@ -231,9 +307,15 @@ struct NotchGeometry: Equatable {
     /// Playback buttons in the closed island reach from edge to edge.
     static let idleControlWidth: CGFloat = 34
     static let idleControlInset: CGFloat = 4
+    /// Small shoulders that continue those of a real camera housing.
+    static let housingShoulder: CGFloat = 6
 
     let size: CGSize
     let cornerRadius: CGFloat
+    /// Distance from the middle of the display, for uneven sides of a housing.
+    var centerOffset: CGFloat = 0
+    /// Nil where the settings decide.
+    var shoulder: CGFloat?
 
     static func resolve(
         state: NotchState,
@@ -241,14 +323,24 @@ struct NotchGeometry: Equatable {
         hasPhysicalNotch: Bool,
         notchSize: CGSize,
         settings: DisplaySettings,
+        accessories: NotchAccessories = .empty,
         shelfRows: Int = 0,
         agendaHeight: CGFloat = AgendaLayout.maximumHeight,
         screenSize: CGSize = .init(width: 10_000, height: 10_000)
     ) -> Self {
+        if state == .idle, hasPhysicalNotch {
+            // Exactly as tall as the housing: nothing reaches below it.
+            let shoulders = accessories.isEmpty ? 0 : housingShoulder * 2
+            return .init(
+                size: .init(width: notchSize.width + accessories.leading.width + accessories.trailing.width + shoulders, height: notchSize.height),
+                cornerRadius: min(12, notchSize.height * 0.36),
+                centerOffset: accessories.centerOffset, shoulder: housingShoulder
+            )
+        }
         let requested: CGSize
         switch state {
         case .idle:
-            let grows = isHovering && !hasPhysicalNotch && notchSize.height > 0
+            let grows = isHovering && notchSize.height > 0
             requested = .init(
                 width: notchSize.width + (grows ? hoverGrowth.width : 0),
                 height: notchSize.height + (grows ? hoverGrowth.height : 0)
@@ -315,9 +407,12 @@ struct PointerRegion: Equatable {
     /// Width at the trailing edge that belongs to the playback buttons. Resting
     /// there must not open the island.
     var controlsWidth: CGFloat = 0
+    /// The same at the leading edge, beside a camera housing.
+    var leadingControlsWidth: CGFloat = 0
 
     func isOnControls(_ point: CGPoint) -> Bool {
-        controlsWidth > 0 && point.x >= topCenter.x + size.width / 2 - controlsWidth
+        (controlsWidth > 0 && point.x >= topCenter.x + size.width / 2 - controlsWidth)
+            || (leadingControlsWidth > 0 && point.x <= topCenter.x - size.width / 2 + leadingControlsWidth)
     }
 
     func contains(_ point: CGPoint, wasInside: Bool, isDragging: Bool = false) -> Bool {

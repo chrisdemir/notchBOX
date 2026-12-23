@@ -20,14 +20,16 @@
 - ActivityKit kann Live Activities von iPhone/iPad in der Mac-Menüleiste darstellen, erlaubt nativen macOS-Apps im aktuellen SDK aber nicht, eigene `Activity`-Instanzen zu starten. Timer werden deshalb über ein dynamisches natives `MenuBarExtra` gespiegelt.
 - Interaktive Bereichs- und Fensteraufnahmen werden durch das mit macOS gelieferte `/usr/sbin/screencapture` ausgeführt. Apple stellt für einzelne interaktive Standbilder keine gleichwertige öffentliche Picker-API bereit. Der Aufruf ist in `ScreenshotCaptureService` isoliert und kann später durch ScreenCaptureKit ersetzt werden.
 - Globale Medien laufen über das private MediaRemote-Framework. Normale Apps dürfen es seit macOS 15.4 nicht mehr lesen, deshalb lädt `/usr/bin/perl` den Helfer. Ein macOS-Update kann das brechen. Music und Spotify besitzen öffentliche Apple-Event-Fallbacks.
-- Der aktuelle Helligkeitswert ist nicht über eine öffentliche macOS-API verfügbar. Der dynamische DisplayServices-Zugriff ist vollständig in `BrightnessCompatibilityBridge` isoliert und fällt auf einen neutralen Wert zurück.
+- Änderungen von Lautstärke und Helligkeit zeigt nur macOS an. nooksi beobachtet die Lautstärke allein für den eigenen Regler.
+- Apples „Passwörter“ kopiert reinen Text ohne Markierung (geprüft unter macOS 26: `as_writeString:isSensitive:` und `safari_writeString:isSensitive:` setzen nur `public.utf8-plain-text`; `_sourceSigningIdentifier` bleibt leer). `ClipboardStore` merkt sich deshalb, welche Apps seit dem letzten Blick auf das Pasteboard vorne waren.
 - Tastaturbeleuchtungswert, Akkus verbundener Geräte sowie Kamera-/Mikrofonnutzung werden nicht behauptet, wenn sie nicht zuverlässig über öffentliche APIs vorliegen. Entsprechende Events bleiben aus.
 
 ## Manuelle Testmatrix
 
 ### MacBook mit physischer Notch
 
-- Idle liegt vollständig in der Hardware-Aussparung; kein zusätzlicher schwarzer Streifen.
+- Idle ist genau so hoch wie die Hardware-Aussparung; links und rechts schließen die gewählten Elemente nahtlos an, ohne Inhalt bleibt nichts sichtbar.
+- Symbole der Menüleiste direkt neben der Aussparung und lange App-Menüs mit den Seitenteilen prüfen.
 - Hover, Klick, Shortcut und schneller Richtungswechsel ohne 90°-Schulter oder Form-Sprung.
 - Medien: Play/Pause mit einem Klick, Zurück/Weiter, Cover/Titel.
 - Finder-Dateien und schwebende Screenshot-Miniatur hineinziehen; während des Drags App wechseln und die Zone verlassen.

@@ -66,8 +66,14 @@ struct AudioSettings: Codable, Equatable, Sendable {
     var isEnabled = true
     var showMute = true
     var showOutputPicker = true
-    var showHUD = true
-    var showConnectedDevices = true
+    /// Battery, charging and a new audio output. Volume and brightness are
+    /// left to macOS.
+    var showsSystemStatus = true
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled, showMute, showOutputPicker
+        case showsSystemStatus = "showHUD"
+    }
 }
 
 @MainActor

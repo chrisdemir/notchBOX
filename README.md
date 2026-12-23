@@ -7,7 +7,8 @@ Native macOS island for Macs with and without a camera housing. At rest it is as
 - Priority-based Live Activity carousel with persistent, pausable timers and a local ten-item history
 - Optional timer countdown in the macOS menu bar
 - Media controls for whatever macOS reports as now playing, in any browser or player, without browser settings
-- System volume by slider or by scrolling over the island
+- System volume by slider or by scrolling over the island; the display for volume and brightness is left to macOS
+- On a Mac with a camera housing the closed island only continues it to the left and right, for example with a waveform and play/pause, and never reaches below it. Sides and mode are chosen in the settings
 - Optional weather for the approximate location
 - Opt-in clipboard history for text, images, and files with sensitive-content filtering and a 25-item limit
 - File shelf with Quick Look, sharing, copy/path actions, Finder reveal, and safe ZIP export
@@ -49,9 +50,9 @@ The Swift package mirrors the Xcode target and allows core compilation/tests wit
 
 ## Install from a GitHub release
 
-Download `Nooksi-1.0.0-macOS.zip` from the Releases page, unpack it, and move **nooksi.app** to your Applications folder. The release is a Universal app for Apple Silicon and Intel Macs.
+Download `Nooksi-1.1.0-macOS.zip` from the Releases page, unpack it, and move **nooksi.app** to your Applications folder. The release is a Universal app for Apple Silicon and Intel Macs.
 
-The current personal build is ad-hoc signed and not notarized. On the first launch, Control-click the app in Finder, choose **Open**, then confirm **Open**. If macOS still blocks the app, run this once for the copy you downloaded from this repository:
+The current personal build is ad-hoc signed and not notarized. macOS blocks the first launch: open the app once, dismiss the message, then choose **Open Anyway** under **System Settings › Privacy & Security**. If macOS still blocks the app, run this once for the copy you downloaded from this repository:
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/nooksi.app"
@@ -79,6 +80,6 @@ Agenda requests Calendar access only when opened or explicitly connected during 
 
 Weather is requested from Open-Meteo every 30 minutes. Only the location rounded to one decimal place (about 10 km) is transmitted. It can be switched off, and without location permission it stays hidden.
 
-All other personal state stays local. Clipboard history is disabled until the user opts in; concealed, transient, and known password-manager pasteboard types are ignored. File shelf entries reference their original URLs and never move or delete source files. Global media support uses a small helper (`MediaBridge/`) that runs inside the system `perl`, because macOS no longer lets ordinary apps read the private MediaRemote framework. macOS updates can break it; nooksi then falls back to AppleScript for browsers, Apple Music and Spotify. Brightness reading is likewise confined to an optional compatibility bridge because macOS has no public observer that exposes the current value. Both fail closed without crashing. Screenshots use the system `screencapture` utility together with the public Screen Recording permission APIs.
+All other personal state stays local. Clipboard history is disabled until the user opts in; concealed, transient, auto-generated, and known password-manager pasteboard types are ignored. Apple's Passwords app copies plain text without any such type, so everything copied while a known password manager is in front is ignored too, as are passwords in the form Apple suggests. File shelf entries reference their original URLs and never move or delete source files. Global media support uses a small helper (`MediaBridge/`) that runs inside the system `perl`, because macOS no longer lets ordinary apps read the private MediaRemote framework. macOS updates can break it; nooksi then falls back to AppleScript for browsers, Apple Music and Spotify. It fails closed without crashing. Screenshots use the system `screencapture` utility together with the public Screen Recording permission APIs.
 
 Implementation details, API boundaries, and the release test matrix are documented in [docs/PRODUCTION_NOTES.md](docs/PRODUCTION_NOTES.md).

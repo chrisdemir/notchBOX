@@ -203,10 +203,6 @@ struct ActivityDescriptor: Identifiable, Codable, Equatable, Sendable {
     static func system(kind: SystemActivityKind, value: Double, subtitle: String = "", now: Date = Date()) -> Self {
         let presentation: (ActivityKind, ActivityPriority, String, String, TimeInterval)
         switch kind {
-        case .volume: presentation = (.system, .system, String(localized: "Lautstärke"), "speaker.wave.2.fill", 2.4)
-        case .brightness: presentation = (.system, .system, String(localized: "Helligkeit"), "sun.max.fill", 2.4)
-        case .mute: presentation = (.system, .system, value == 0 ? String(localized: "Stumm") : String(localized: "Ton aktiviert"), value == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", 2.4)
-        case .keyboardBrightness: presentation = (.system, .system, String(localized: "Tastaturbeleuchtung"), "keyboard.badge.ellipsis", 2.4)
         case .battery: presentation = (.battery, .system, String(format: String(localized: "Akku %lld %%"), Int(value * 100)), value < 0.2 ? "battery.25" : "battery.75", 4)
         case .charging: presentation = (.battery, .system, value > 0 ? String(localized: "Laden begonnen") : String(localized: "Laden beendet"), "battery.100percent.bolt", 4)
         case .audioDevice: presentation = (.audioDevice, .system, String(localized: "Audioausgabe geändert"), "airplayaudio", 4)

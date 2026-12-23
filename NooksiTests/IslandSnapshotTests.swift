@@ -70,6 +70,69 @@ struct IslandSnapshotTests {
         }
     }
 
+    /// The closed island beside a housing, which is drawn in grey here because
+    /// a real one is part of the display and never in an image.
+    @Test @MainActor func housingStatesNeverReachBelowTheHousing() async throws {
+        let model = try await Self.model()
+        let housing = CGSize(width: 185, height: 32)
+        model.updateDisplay(hasPhysicalNotch: true, notchSize: housing, screenSize: .init(width: 1_512, height: 982), scale: 2)
+        var song = MediaSnapshot(
+            title: "Night Drive", artist: "Aurora Lane", source: "Safari", duration: 247, elapsed: 83, isPlaying: true,
+            artworkData: try cover([.systemOrange, .systemPink, .systemIndigo]), artworkIdentifier: "square",
+            capabilities: [.playPause, .previous, .next, .seek]
+        )
+        try await render(model, "housing-empty", housing: housing)
+        model.receiveMediaSnapshot(song)
+        try await render(model, "housing-default", housing: housing)
+        let choices: [(String, NotchAccessories)] = [
+            ("swapped", .init(leading: .playPause, trailing: .waveform)), ("cover-next", .init(leading: .cover, trailing: .next)),
+            ("agenda-weather", .init(leading: .agenda, trailing: .weather)), ("one-side", .init(leading: .none, trailing: .playPause))
+        ]
+        for (name, sides) in choices {
+            model.settings.displaySettings.notchAccessories = sides
+            model.updateNotchAccessories()
+            #expect(model.notchAccessories == sides)
+            try await render(model, "housing-\(name)", housing: housing)
+        }
+        song.isPlaying = false; model.receiveMediaSnapshot(song)
+        model.settings.displaySettings.notchAccessories = .init(leading: .waveform, trailing: .playPause)
+        model.updateNotchAccessories()
+        try await render(model, "housing-paused", housing: housing)
+        model.send(.openExpanded(.media)); try await render(model, "housing-open-media", housing: housing)
+        model.send(.openExpanded(.agenda)); try await render(model, "housing-open-agenda", housing: housing)
+        model.send(.dismiss)
+        model.send(.filesDropped(3)); try await render(model, "housing-glance", housing: housing)
+    }
+
+    @Test(arguments: SettingsSection.allCases) @MainActor
+    func settingsPagesRender(section: SettingsSection) async throws {
+        let model = try await Self.model()
+        model.updateDisplay(hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), screenSize: .init(width: 1_440, height: 900), scale: 2)
+        if section == .island || section == .audio {
+            model.receiveMediaSnapshot(MediaSnapshot(
+                title: "Night Drive", artist: "Aurora Lane", source: "Safari", duration: 247, elapsed: 83, isPlaying: true,
+                artworkData: try cover([.systemOrange, .systemPink, .systemIndigo]), artworkIdentifier: "square", capabilities: [.playPause]
+            ))
+        }
+        let size = NSSize(width: 900, height: section == .island ? 1_080 : 660)
+        try await write(SettingsView(model: model, section: section), size: size, name: "settings-\(section.rawValue)")
+        if section == .island {
+            model.settings.displaySettings.notchMode = .physical
+            model.updateDisplay(hasPhysicalNotch: true, notchSize: .init(width: 185, height: 32), screenSize: .init(width: 1_440, height: 900), scale: 2)
+            try await write(SettingsView(model: model, section: section), size: size, name: "settings-island-housing")
+        }
+    }
+
+    @MainActor private static func model() async throws -> AppModel {
+        let defaults = UserDefaults.temporary()
+        defaults.set(try JSONEncoder().encode(WeatherSnapshot(temperature: 7.6, code: 2, isDay: true, fetchedAt: Date())), forKey: "weather.current")
+        let calendar = CalendarService(defaults: defaults, reader: EventReader(events: events(count: 3)), accessProvider: { .available })
+        await calendar.refresh()?.value
+        let model = AppModel(defaults: defaults, calendar: calendar, clipboard: ClipboardStore(defaults: defaults, pasteboard: .withUniqueName()))
+        model.weather.restoreCache()
+        return model
+    }
+
     private struct EventReader: CalendarReading {
         let events: [CalendarEventSnapshot]
         func read(from: Date, to: Date, selected: [String]?) async throws -> ([AgendaCalendar], [CalendarEventSnapshot]) {
@@ -88,28 +151,49 @@ struct IslandSnapshotTests {
         }
     }
 
-    @MainActor private func render(_ model: AppModel, _ name: String) async throws {
+    @MainActor private func render(_ model: AppModel, _ name: String, housing: CGSize? = nil) async throws {
         let size = NSSize(width: 700, height: 440)
-        let host = NSHostingView(rootView: NotchRootView(model: model)
+        let bitmap = try await write(NotchRootView(model: model)
             .frame(width: size.width, height: size.height)
-            .background(LinearGradient(colors: [.init(red: 0.45, green: 0.62, blue: 0.80), .init(red: 0.82, green: 0.70, blue: 0.62)], startPoint: .top, endPoint: .bottom)))
+            .background(LinearGradient(colors: [.init(red: 0.45, green: 0.62, blue: 0.80), .init(red: 0.82, green: 0.70, blue: 0.62)], startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .top) {
+                if let housing {
+                    UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9, style: .continuous)
+                        .fill(Color(white: 0.16)).frame(width: housing.width, height: housing.height)
+                }
+            }, size: size, name: "island-\(name)")
+        // The centre of the top edge always belongs to the black island.
+        let top = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 10)?.usingColorSpace(.deviceRGB))
+        #expect(top.redComponent < 0.35 && top.blueComponent < 0.35, "\(name)")
+        if let housing, model.state == .idle {
+            // One point below the housing the wallpaper shows across the whole width.
+            let scale = CGFloat(bitmap.pixelsHigh) / size.height
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: 8) {
+                let color = try #require(bitmap.colorAt(x: x, y: Int((housing.height + 1.5) * scale))?.usingColorSpace(.deviceRGB))
+                #expect(color.redComponent > 0.4, "\(name) at \(x)")
+            }
+        }
+    }
+
+    /// Draws into an image. The window is never put on the screen.
+    @discardableResult
+    @MainActor private func write(_ view: some View, size: NSSize, name: String) async throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: .init(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         // Artwork is resolved in a task after the first layout.
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(name.hasPrefix("settings") ? 1_500 : 500))
         host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        // The centre of the top edge always belongs to the black island.
-        let top = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 10)?.usingColorSpace(.deviceRGB))
-        #expect(top.redComponent < 0.35 && top.blueComponent < 0.35, "\(name)")
         if let path = ProcessInfo.processInfo.environment["NOOKSI_DESIGN_SNAPSHOT"] {
-            let url = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("island-\(name).png")
+            let url = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("\(name).png")
             try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
         }
         window.close()
+        return bitmap
     }
 
     @MainActor private func cover(_ colors: [NSColor], wide: Bool = false) throws -> Data {

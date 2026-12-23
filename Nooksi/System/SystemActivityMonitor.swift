@@ -1,7 +1,5 @@
 import AppKit
 import CoreAudio
-import CoreGraphics
-import Darwin
 import Foundation
 import IOKit.ps
 
@@ -41,52 +39,10 @@ struct AudioOutputDevice: Identifiable, Equatable, Sendable {
     let name: String
 }
 
-/// Compatibility bridge for brightness. macOS exposes no public API for reading another display's
-/// current brightness, so all optional DisplayServices use is confined to this replaceable type.
-@MainActor
-private final class BrightnessCompatibilityBridge {
-    var onChange: ((Double) -> Void)?
-    private var observers: [NSObjectProtocol] = []
-    private var handle: UnsafeMutableRawPointer?
-    private typealias GetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
-    private var getter: GetBrightness?
-
-    func start() {
-        handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
-        if let handle, let symbol = dlsym(handle, "DisplayServicesGetBrightness") {
-            getter = unsafeBitCast(symbol, to: GetBrightness.self)
-        }
-        let center = DistributedNotificationCenter.default()
-        for name in ["com.apple.BezelServices.BrightnessChanged", "com.apple.BrightnessChanged"] {
-            observers.append(center.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(30))
-                    guard let self else { return }
-                    self.onChange?(self.currentValue())
-                }
-            })
-        }
-    }
-
-    func stop() {
-        observers.forEach(DistributedNotificationCenter.default().removeObserver)
-        observers.removeAll(); getter = nil
-        if let handle { dlclose(handle) }
-        handle = nil
-    }
-
-    func currentValue() -> Double {
-        var value: Float = 0
-        return getter?(CGMainDisplayID(), &value) == 0 ? Double(value) : 0
-    }
-}
-
 @MainActor
 final class SystemActivityMonitor {
     var onActivity: ((ActivityDescriptor) -> Void)?
     var onAudioSnapshot: ((SystemAudioSnapshot) -> Void)?
-    private var eventMonitor: Any?
-    private let brightnessBridge = BrightnessCompatibilityBridge()
     private var audioDevice = AudioDeviceID(0)
     private var audioListener: AudioObjectPropertyListenerBlock?
     private var defaultDeviceListener: AudioObjectPropertyListenerBlock?
@@ -98,31 +54,13 @@ final class SystemActivityMonitor {
     private var muteAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
 
     func start() {
-        brightnessBridge.onChange = { [weak self] value in self?.emit(.brightness, value: value) }
-        brightnessBridge.start()
         startAudioListener()
         startPowerListener()
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .systemDefined) { [weak self] event in
-            Task { @MainActor in self?.handle(event) }
-        }
     }
 
     func stop() {
-        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
-        eventMonitor = nil
-        brightnessBridge.stop()
         stopAudioListener()
         stopPowerListener()
-    }
-
-    private func handle(_ event: NSEvent) {
-        let key = (event.data1 & 0xFFFF0000) >> 16
-        switch key {
-        case 0, 1: emit(.brightness, value: brightnessBridge.currentValue())
-        case 7: emit(.mute, value: currentVolume())
-        case 2, 3: emit(.volume, value: currentVolume())
-        default: break
-        }
     }
 
     private func emit(_ kind: SystemActivityKind, value: Double) {
@@ -187,11 +125,10 @@ final class SystemActivityMonitor {
         removeAudioDeviceListeners()
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &defaultDeviceAddress, 0, nil, &size, &audioDevice) == noErr, audioDevice != 0 else { return }
-        let listener: AudioObjectPropertyListenerBlock = { [weak self] count, addresses in
-            let muteChanged = (0..<Int(count)).contains { addresses[$0].mSelector == kAudioDevicePropertyMute }
+        // macOS shows volume changes itself; this only keeps the slider current.
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.emit(muteChanged ? .mute : .volume, value: muteChanged ? (self.muted() ? 0 : self.currentVolume()) : self.currentVolume())
                 self.onAudioSnapshot?(self.currentAudioSnapshot())
             }
         }

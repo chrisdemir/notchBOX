@@ -97,6 +97,66 @@ struct NotchGeometryTests {
         #expect(physical.size == notch)
     }
 
+    private let housing = CGSize(width: 185, height: 32)
+
+    @Test func closedIslandNeverReachesBelowTheHousing() {
+        for leading in NotchAccessory.allCases {
+            for trailing in NotchAccessory.allCases {
+                for hovering in [false, true] {
+                    let sides = NotchAccessories(leading: leading, trailing: trailing)
+                    let geometry = NotchGeometry.resolve(state: .idle, isHovering: hovering, hasPhysicalNotch: true, notchSize: housing, settings: .init(), accessories: sides)
+                    #expect(geometry.size.height == housing.height)
+                    // The gap between both sides lies exactly on the housing.
+                    let left = geometry.centerOffset - geometry.size.width / 2
+                    let shoulder = sides.isEmpty ? 0 : NotchGeometry.housingShoulder
+                    #expect(abs(left + shoulder + leading.width + housing.width / 2) < 0.001, "\(sides)")
+                }
+            }
+        }
+        let open = NotchGeometry.resolve(state: .expanded(.media), hasPhysicalNotch: true, notchSize: housing, settings: .init(), accessories: .init(leading: .weather, trailing: .none))
+        #expect(open.centerOffset == 0)
+    }
+
+    @Test func notchModeOverridesTheDetection() throws {
+        #expect(NotchMode.automatic.usesPhysicalLayout(detected: true) && !NotchMode.automatic.usesPhysicalLayout(detected: false))
+        #expect(NotchMode.physical.usesPhysicalLayout(detected: false))
+        #expect(!NotchMode.artificial.usesPhysicalLayout(detected: true))
+        // Settings from before this version keep working, with the defaults.
+        let old = try JSONDecoder().decode(DisplaySettings.self, from: Data(#"{"artificialNotchWidth":280}"#.utf8))
+        #expect(old.notchMode == .automatic && old.artificialNotchWidth == 280)
+        #expect(old.notchAccessories == .init(leading: .waveform, trailing: .playPause))
+        var changed = old
+        changed.notchMode = .physical; changed.notchAccessories = .init(leading: .agenda, trailing: .none)
+        #expect(try JSONDecoder().decode(DisplaySettings.self, from: JSONEncoder().encode(changed)) == changed)
+    }
+
+    @Test @MainActor func sidesWithoutContentGiveTheirRoomBack() {
+        let model = AppModel(defaults: .temporary())
+        model.updateDisplay(hasPhysicalNotch: true, notchSize: housing, screenSize: .init(width: 1_512, height: 982), scale: 2)
+        #expect(model.notchAccessories.isEmpty && model.geometry.size == housing)
+        let start = Date()
+        var song = MediaSnapshot(title: "Titel", artist: "Kanal", source: "Safari", duration: 100, elapsed: 1, isPlaying: true,
+                                 artworkData: nil, artworkIdentifier: "x", capabilities: [.playPause, .next])
+        model.receiveMediaSnapshot(song, now: start)
+        #expect(model.notchAccessories == .init(leading: .waveform, trailing: .playPause))
+        #expect(model.idleControlsWidth > 0 && model.idleLeadingControlsWidth == 0)
+        song.isPlaying = false
+        model.receiveMediaSnapshot(song, now: start)
+        model.updateNotchAccessories(now: start.addingTimeInterval(60))
+        #expect(!model.notchAccessories.isEmpty)
+        model.updateNotchAccessories(now: start.addingTimeInterval(AmbientNotchResolver.pausedMediaLifetime + 1))
+        #expect(model.notchAccessories.isEmpty)
+        // Without a housing nothing stands beside it.
+        model.updateDisplay(hasPhysicalNotch: false, notchSize: notch, screenSize: .init(width: 1_440, height: 900), scale: 2)
+        #expect(model.notchAccessories.isEmpty)
+    }
+
+    @Test func buttonsOnBothSidesOfTheHousingDoNotOpen() {
+        let region = PointerRegion(topCenter: .init(x: 720, y: 900), size: .init(width: 265, height: 32), shoulderWidth: 6, controlsWidth: 40, leadingControlsWidth: 40)
+        #expect(region.isOnControls(.init(x: 600, y: 890)) && region.isOnControls(.init(x: 840, y: 890)))
+        #expect(!region.isOnControls(.init(x: 720, y: 890)))
+    }
+
     @Test func openIslandFitsSmallDisplaysAndAlwaysFitsThePanel() {
         for screen in [CGSize(width: 390, height: 240), .init(width: 1_440, height: 900)] {
             for scale in [0.75, 1, 1.35] {

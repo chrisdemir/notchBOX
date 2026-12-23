@@ -8,7 +8,7 @@ enum NotchModule: String, Codable, CaseIterable, Sendable {
 }
 
 enum SystemActivityKind: String, Codable, Sendable {
-    case volume, brightness, mute, keyboardBrightness, battery, charging, audioDevice
+    case battery, charging, audioDevice
 }
 
 enum NotchState: Equatable, Sendable {
@@ -147,9 +147,9 @@ struct NotchStateReducer: Sendable {
             if case .expanded = state { isPinned.toggle() }
 
         case .activity(let activity):
-            // Media metadata and volume have their own quiet presentation in
-            // the idle island and never change the state.
-            if activity.kind == .media || activity.id == "system.volume" || activity.id == "system.mute" { break }
+            // Media metadata has its own quiet presentation in the idle island
+            // and never changes the state.
+            if activity.kind == .media { break }
             // Never pull the surface away from under the pointer.
             guard canCloseAutomatically else { break }
             if case .expanded = state { break }
