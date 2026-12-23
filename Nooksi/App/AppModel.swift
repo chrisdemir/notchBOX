@@ -1,0 +1,781 @@
+import AppKit
+import Combine
+import Foundation
+import OSLog
+import UniformTypeIdentifiers
+
+enum GlobalHotKeyStatus: Equatable, Sendable {
+    case checking
+    case active
+    case conflict
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var state: NotchState = .idle
+    @Published private(set) var media: MediaSnapshot = .empty
+    @Published private(set) var mediaSourceSelection = MediaSourceSelection.automatic
+    @Published private(set) var hasCompletedInitialMediaLookup = false
+    @Published private(set) var mediaSearchFocusRequest: UUID?
+    @Published var currentDisplayHasPhysicalNotch = false
+    @Published var currentNotchWidth: CGFloat = 180
+    @Published var currentNotchHeight: CGFloat = 10
+    @Published var currentDisplayScale: CGFloat = 2
+    @Published private(set) var systemVolume: Double = 0
+    @Published private(set) var systemAudio: SystemAudioSnapshot = .unavailable
+    @Published private(set) var lastScreenshot: URL?
+    @Published private(set) var screenshotError: String?
+    @Published private(set) var isOverlayHiddenForCapture = false
+    @Published private(set) var isFileDragActive = false
+    @Published private(set) var isPinned = false
+    @Published private(set) var globalHotKeyStatus = GlobalHotKeyStatus.checking
+
+    var onOnboardingRequested: (() -> Void)?
+
+    let settings = AppSettingsStore()
+    let shelf = ShelfStore()
+    let clipboard = ClipboardStore()
+    let activities = ActivityCenter()
+    let calendar = CalendarService()
+    let mediaHub = MediaProviderHub()
+    let systemMonitor = SystemActivityMonitor()
+    let screenshotMonitor = ScreenshotMonitor()
+    let screenshotCaptureService = ScreenshotCaptureService()
+    let updateController = UpdateController()
+
+    private var reducer = NotchStateReducer()
+    private var hoverOpenTask: Task<Void, Never>?
+    private var hoverExitTask: Task<Void, Never>?
+    private var closeTask: Task<Void, Never>?
+    private var dragExpansionTask: Task<Void, Never>?
+    private var dragExitTask: Task<Void, Never>?
+    private var isFileDragInsideActivationZone = false
+    private var dropConfirmationTask: Task<Void, Never>?
+    private var expiryTask: Task<Void, Never>?
+    private var visibleMediaRefreshTask: Task<Void, Never>?
+    private var mediaExpirationTask: Task<Void, Never>?
+    private var initialMediaLookupTask: Task<Void, Never>?
+    private var activityTickTask: Task<Void, Never>?
+    private var mediaSession = MediaSessionPresentation()
+    private var cancellables: Set<AnyCancellable> = []
+    private let logger = Logger(subsystem: "com.chrisdemir.Nooksi", category: "State")
+
+    func start() {
+        calendar.onReminder = { [weak self] event in
+            guard let self, self.reducer.canCloseAutomatically,
+                  !self.activities.active.contains(where: { $0.priority == .critical }) else { return false }
+            switch self.state {
+            case .expanded, .glance: return false
+            default: break
+            }
+            let now = Date()
+            let activity = ActivityDescriptor(id: "calendar." + event.announcementKey, kind: .calendar, priority: .system,
+                title: event.title, subtitle: event.start.formatted(date: .omitted, time: .shortened), symbol: "calendar",
+                actions: event.meetingURL == nil ? [.openCalendar, .dismiss] : [.joinMeeting, .openCalendar, .dismiss], createdAt: now, updatedAt: now, expiresAt: now.addingTimeInterval(6))
+            self.activities.upsert(activity, requestPresentation: true)
+            return true
+        }
+        calendar.configure(settings.agenda, enabled: settings.module(.agenda).isEnabled)
+        calendar.start()
+        settings.$agenda.dropFirst().sink { [weak self] value in
+            Task { @MainActor in guard let self else { return }; self.calendar.configure(value, enabled: self.settings.module(.agenda).isEnabled) }
+        }.store(in: &cancellables)
+        reducer = NotchStateReducer(
+            selectedModule: availablePreferredModule,
+            useCompactOnHover: settings.useCompactOnHover
+        )
+        reducer.setAvailableModules(NotchModule.allCases.filter { isModuleEnabled($0) })
+        settings.$preferredModule.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in guard let self else { return }; self.reducer.setPreferredModule(self.availablePreferredModule) }
+        }.store(in: &cancellables)
+        settings.$useCompactOnHover.dropFirst().sink { [weak self] enabled in
+            Task { @MainActor in self?.reducer.setUseCompactOnHover(enabled) }
+        }.store(in: &cancellables)
+        settings.$shelfRetention.dropFirst().sink { [weak self] policy in
+            Task { @MainActor in self?.shelf.apply(policy: policy) }
+        }.store(in: &cancellables)
+        settings.$autoCollectScreenshots.dropFirst().sink { [weak self] enabled in
+            Task { @MainActor in
+                if enabled { self?.screenshotMonitor.start() }
+                else { self?.screenshotMonitor.stop() }
+            }
+        }.store(in: &cancellables)
+        settings.$clipboardHistoryEnabled.dropFirst().sink { [weak self] enabled in
+            Task { @MainActor in self?.clipboard.setMonitoring(enabled) }
+        }.store(in: &cancellables)
+        settings.$modules.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.calendar.configure(self.settings.agenda, enabled: self.settings.module(.agenda).isEnabled)
+                self.reducer.setAvailableModules(NotchModule.allCases.filter { self.isModuleEnabled($0) })
+                let mediaAvailable = self.settings.module(.media).isEnabled &&
+                    !self.media.title.isEmpty && self.media.capabilities.contains(.playPause)
+                self.send(.mediaAvailabilityChanged(mediaAvailable))
+                if case .expanded(let module) = self.state, !self.isModuleEnabled(module) {
+                    self.send(.selectModule(self.availablePreferredModule))
+                }
+            }
+        }.store(in: &cancellables)
+        shelf.load(policy: settings.shelfRetention)
+        clipboard.setMonitoring(settings.clipboardHistoryEnabled)
+        clipboard.onEntryCaptured = { [weak self] entry in
+            self?.presentClipboardFeedback(for: entry)
+        }
+        activities.onPresentationRequested = { [weak self] activity in
+            guard let self else { return }
+            self.send(.activity(activity))
+            self.ensureActivityTicker()
+        }
+        screenshotMonitor.onScreenshot = { [weak self] url in
+            guard let self else { return }
+            let count = self.shelf.add(
+                urls: [url],
+                policy: self.settings.shelfRetention,
+                expiresAt: Date().addingTimeInterval(300)
+            )
+            if count > 0 {
+                let activity = ActivityDescriptor.screenshot(title: String(localized: "Screenshot übernommen"))
+                self.activities.upsert(activity)
+                self.send(.activity(activity))
+                self.ensureActivityTicker()
+            }
+        }
+        if settings.autoCollectScreenshots { screenshotMonitor.start() }
+        mediaHub.onSnapshot = { [weak self] snapshot in
+            guard let self else { return }
+            self.receiveMediaSnapshot(snapshot)
+        }
+        systemMonitor.onActivity = { [weak self] activity in
+            guard let self else { return }
+            let isVolumeChange = activity.id == "system.volume" || activity.id == "system.mute"
+            if isVolumeChange {
+                if let value = activity.value { self.systemVolume = value }
+                self.systemAudio = self.systemMonitor.currentAudioSnapshot()
+                return
+            }
+            self.activities.upsert(activity)
+            self.ensureActivityTicker()
+            if self.settings.audio.showHUD {
+                self.send(.activity(activity))
+            }
+        }
+        systemMonitor.onAudioSnapshot = { [weak self] snapshot in
+            guard let self else { return }
+            self.systemAudio = snapshot
+            self.systemVolume = snapshot.volume
+        }
+        mediaHub.start(); systemMonitor.start()
+        hasCompletedInitialMediaLookup = false
+        initialMediaLookupTask?.cancel()
+        initialMediaLookupTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            self?.hasCompletedInitialMediaLookup = true
+        }
+        ensureActivityTicker()
+        systemAudio = systemMonitor.currentAudioSnapshot()
+        systemVolume = systemAudio.volume
+        expiryTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard let self else { return }
+                self.shelf.expire(policy: self.settings.shelfRetention)
+            }
+        }
+    }
+
+    func updateGlobalHotKeyStatus(_ status: OSStatus) {
+        globalHotKeyStatus = status == noErr ? .active : .conflict
+    }
+
+    func stop() {
+        calendar.stop()
+        hoverOpenTask?.cancel()
+        hoverExitTask?.cancel()
+        closeTask?.cancel()
+        dragExpansionTask?.cancel()
+        dragExitTask?.cancel()
+        dropConfirmationTask?.cancel()
+        expiryTask?.cancel()
+        visibleMediaRefreshTask?.cancel()
+        visibleMediaRefreshTask = nil
+        mediaExpirationTask?.cancel()
+        mediaExpirationTask = nil
+        initialMediaLookupTask?.cancel()
+        initialMediaLookupTask = nil
+        activityTickTask?.cancel()
+        activityTickTask = nil
+        cancellables.removeAll()
+        mediaHub.stop()
+        systemMonitor.stop()
+        screenshotMonitor.stop()
+        clipboard.stop()
+        clipboard.onEntryCaptured = nil
+    }
+
+    func send(_ event: NotchEvent) {
+        if case .dragChanged(let active) = event {
+            handleDragChanged(active)
+            return
+        }
+        if case .hoverChanged(true) = event {
+            hoverExitTask?.cancel()
+            hoverOpenTask?.cancel()
+            closeTask?.cancel()
+            guard settings.hoverEnabled else { return }
+            mediaHub.refresh()
+            reducer.reduce(event); publish()
+            hoverOpenTask = Task { [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(for: .seconds(self.settings.hoverDelay))
+                guard !Task.isCancelled else { return }
+                self.send(.hoverDelayElapsed)
+            }
+            return
+        }
+        if case .hoverChanged(false) = event {
+            hoverOpenTask?.cancel()
+            hoverExitTask?.cancel()
+            hoverExitTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, let self else { return }
+                self.finishHoverExit()
+            }
+            return
+        }
+        if case .clicked = event {
+            if case .expanded = state { prepareForExplicitClose() }
+            else { mediaHub.refresh() }
+        }
+        if case .shortcut = event {
+            if case .expanded = state { prepareForExplicitClose() }
+            else { mediaHub.refresh() }
+        }
+        if case .dismiss = event { prepareForExplicitClose() }
+        if case .selectModule(.media) = event { mediaHub.refresh() }
+        if case .openExpanded(.media) = event { mediaHub.refresh() }
+        if case .selectModule(let module) = event { settings.preferredModule = module }
+        if case .openExpanded(let module) = event { settings.preferredModule = module }
+        if case .filesDropped = event {
+            dragExpansionTask?.cancel()
+            dragExpansionTask = nil
+            dragExitTask?.cancel()
+            dragExitTask = nil
+            isFileDragInsideActivationZone = false
+            isFileDragActive = false
+        }
+        if case .interactionChanged(true) = event { closeTask?.cancel() }
+        let old = state
+        reducer.reduce(event); publish()
+        if old != state { logger.debug("State changed: \(self.stateLogLabel, privacy: .public)") }
+        scheduleCloseIfNeeded()
+        if case .filesDropped = event { scheduleDropConfirmation() }
+    }
+
+    func addFiles(_ urls: [URL]) {
+        let count = shelf.add(urls: urls, policy: settings.shelfRetention)
+        if count > 0 {
+            let activity = ActivityDescriptor.shelf(count: count)
+            activities.upsert(activity)
+            ensureActivityTicker()
+            send(.filesDropped(count))
+        }
+        else { send(.dragChanged(false)) }
+    }
+
+    func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            Task { @MainActor in self?.addFiles(panel.urls) }
+        }
+    }
+
+    func mediaCommand(_ command: MediaCommand) {
+        let now = Date()
+        mediaSession.send(command, now: now)
+        publishMediaPresentation()
+        scheduleMediaExpiration(now: now)
+        mediaHub.send(command)
+    }
+    func selectMediaSource(_ selection: MediaSourceSelection) {
+        mediaSourceSelection = selection
+        mediaHub.selectSource(selection)
+    }
+
+    func openMediaDestination(_ destination: MediaLaunchDestination) {
+        let applicationURL = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: destination.bundleIdentifier
+        )
+        selectMediaSource(applicationURL == nil ? .browser : destination.installedSourceSelection)
+        NSWorkspace.shared.open(applicationURL ?? destination.webURL)
+    }
+
+    func searchYouTube(_ query: String) {
+        selectMediaSource(.browser)
+        NSWorkspace.shared.open(MediaLaunchDestination.youtubeURL(query: query))
+    }
+
+    func presentMediaSearch() {
+        mediaSearchFocusRequest = UUID()
+        send(.openExpanded(.media))
+    }
+
+    func consumeMediaSearchFocusRequest(_ request: UUID) {
+        if mediaSearchFocusRequest == request { mediaSearchFocusRequest = nil }
+    }
+    func setMediaVolume(_ value: Double) {
+        if media.capabilities.contains(.volume) {
+            mediaSession.send(.setVolume(value))
+            media = mediaSession.snapshot
+            mediaHub.send(.setVolume(value))
+        } else {
+            setSystemVolume(value)
+        }
+    }
+    func setSystemVolume(_ value: Double) {
+        if systemMonitor.setVolume(value) {
+            systemVolume = value
+            systemAudio = systemMonitor.currentAudioSnapshot()
+        } else {
+            systemAudio = systemMonitor.currentAudioSnapshot()
+            systemVolume = systemAudio.volume
+        }
+    }
+
+    func toggleSystemMute() {
+        _ = systemMonitor.setMuted(!systemAudio.isMuted)
+        systemAudio = systemMonitor.currentAudioSnapshot()
+        systemVolume = systemAudio.volume
+    }
+
+    func selectAudioOutput(_ id: UInt32) {
+        _ = systemMonitor.selectOutputDevice(id)
+        systemAudio = systemMonitor.currentAudioSnapshot()
+        systemVolume = systemAudio.volume
+    }
+
+    var audioOutputDevices: [AudioOutputDevice] { systemMonitor.outputDevices() }
+
+    private func receiveMediaSnapshot(_ snapshot: MediaSnapshot, now: Date = Date()) {
+        mediaSession.receive(snapshot, now: now)
+        publishMediaPresentation()
+        scheduleMediaExpiration(now: now)
+    }
+
+    private func publishMediaPresentation() {
+        let snapshot = mediaSession.snapshot
+        media = snapshot
+
+        if snapshot.title.isEmpty {
+            activities.remove(id: "media.current")
+        } else {
+            activities.upsert(.media(
+                title: snapshot.title,
+                subtitle: [snapshot.artist, snapshot.source].filter { !$0.isEmpty }.joined(separator: " · "),
+                isPlaying: snapshot.isPlaying,
+                progress: snapshot.duration > 0 ? snapshot.progress : nil
+            ))
+        }
+
+        send(.mediaAvailabilityChanged(
+            settings.module(.media).isEnabled &&
+                !snapshot.title.isEmpty && snapshot.capabilities.contains(.playPause)
+        ))
+    }
+
+    private func scheduleMediaExpiration(now: Date = Date()) {
+        mediaExpirationTask?.cancel()
+        mediaExpirationTask = nil
+        guard let deadline = mediaSession.expirationDate else { return }
+
+        mediaExpirationTask = Task { [weak self] in
+            let delay = max(0, deadline.timeIntervalSinceNow)
+            do { try await Task.sleep(for: .seconds(delay)) }
+            catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.mediaExpirationTask = nil
+            self.mediaSession.expire(at: Date())
+            self.publishMediaPresentation()
+            self.scheduleMediaExpiration()
+        }
+    }
+
+    func captureScreenshot(_ mode: ScreenshotCaptureMode) {
+        guard settings.module(.screenshots).isEnabled else { return }
+        screenshotError = nil
+        isOverlayHiddenForCapture = true
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: .milliseconds(180))
+            do {
+                let url = try await self.screenshotCaptureService.capture(mode: mode, settings: self.settings.screenshots)
+                self.isOverlayHiddenForCapture = false
+                guard let url else { return }
+                self.lastScreenshot = url
+                try? await Task.sleep(for: .milliseconds(80))
+                if self.settings.screenshots.addToShelf {
+                    let expiry = Date().addingTimeInterval(self.settings.screenshots.cleanupInterval)
+                    _ = self.shelf.add(urls: [url], policy: self.settings.shelfRetention, expiresAt: expiry)
+                }
+                let activity = ActivityDescriptor.screenshot()
+                self.activities.upsert(activity)
+                self.ensureActivityTicker()
+                self.send(.openExpanded(.screenshots))
+            } catch {
+                self.isOverlayHiddenForCapture = false
+                self.screenshotError = error.localizedDescription
+                let activity = ActivityDescriptor.error(title: String(localized: "Screenshot fehlgeschlagen"), subtitle: error.localizedDescription)
+                self.activities.upsert(activity)
+                self.send(.activity(activity))
+            }
+        }
+    }
+
+    @discardableResult
+    func startTimer(minutes: Double) -> String? {
+        let id = activities.startTimer(duration: minutes * 60)
+        ensureActivityTicker()
+        return id
+    }
+
+    func toggleTimer(_ id: String) {
+        activities.toggleTimer(id: id)
+        ensureActivityTicker()
+    }
+
+    func restartTimer(_ id: String) {
+        activities.restartTimer(id: id)
+        ensureActivityTicker()
+    }
+
+    func cancelTimer(_ id: String) {
+        activities.cancelTimer(id: id)
+    }
+
+    func requestOnboarding() { onOnboardingRequested?() }
+
+    func performActivityAction(_ action: ActivityAction, activity: ActivityDescriptor) {
+        switch action {
+        case .openCalendar: calendar.openCalendar()
+        case .joinMeeting:
+            if let event = calendar.events.first(where: { "calendar." + $0.announcementKey == activity.id }), let url = event.meetingURL { NSWorkspace.shared.open(url) }
+        case .pauseResumeTimer: toggleTimer(activity.id)
+        case .restartTimer: restartTimer(activity.id)
+        case .cancelTimer: cancelTimer(activity.id)
+        case .openScreenshot: send(.openExpanded(.screenshots))
+        case .openShelf: send(.openExpanded(.shelf))
+        case .dismiss: activities.remove(id: activity.id, addToHistory: activity.isHistoryEligible)
+        }
+    }
+
+    func reopenHistoricalActivity(_ activity: ActivityDescriptor) {
+        switch activity.kind {
+        case .calendar: send(.openExpanded(.agenda))
+        case .timer:
+            guard let duration = activity.timer?.originalDuration else { return }
+            _ = activities.startTimer(duration: duration)
+            ensureActivityTicker()
+        case .screenshot:
+            send(.openExpanded(.screenshots))
+        case .shelf:
+            send(.openExpanded(.shelf))
+        case .media:
+            send(.openExpanded(.media))
+        case .battery, .audioDevice, .system, .error:
+            break
+        }
+    }
+
+    func addClipboardEntryToShelf(_ entry: ClipboardEntry) {
+        do {
+            let urls = try clipboard.materializedURLs(for: entry)
+            addFiles(urls)
+        } catch {
+            let activity = ActivityDescriptor.error(title: String(localized: "Ablage fehlgeschlagen"), subtitle: error.localizedDescription)
+            activities.upsert(activity)
+            send(.activity(activity))
+        }
+    }
+
+    func copyClipboardEntry(_ entry: ClipboardEntry) {
+        clipboard.copy(entry)
+        presentClipboardFeedback(for: entry)
+    }
+
+    private func presentClipboardFeedback(for entry: ClipboardEntry) {
+        let activity = ActivityDescriptor.clipboard(entry)
+        activities.upsert(activity)
+        send(.activity(activity))
+        ensureActivityTicker()
+    }
+
+    func copyShelfItem(_ item: ShelfItem) {
+        guard item.isAvailable else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([item.url as NSURL])
+    }
+
+    func copyShelfItemPath(_ item: ShelfItem) {
+        guard item.isAvailable else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.url.path, forType: .string)
+    }
+
+    func archiveShelfItem(_ item: ShelfItem) {
+        guard item.isAvailable else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = item.url.deletingPathExtension().lastPathComponent + ".zip"
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        panel.begin { [weak self] response in
+            guard response == .OK, let destination = panel.url, let self else { return }
+            Task { @MainActor in
+                do {
+                    try await Self.createZip(source: item.url, destination: destination)
+                    let activity = ActivityDescriptor.shelf(count: 1)
+                    var completed = activity
+                    completed.title = String(localized: "ZIP erstellt")
+                    completed.subtitle = destination.lastPathComponent
+                    self.activities.upsert(completed)
+                    self.send(.activity(completed))
+                } catch {
+                    let activity = ActivityDescriptor.error(title: String(localized: "ZIP fehlgeschlagen"), subtitle: error.localizedDescription)
+                    self.activities.upsert(activity)
+                    self.send(.activity(activity))
+                }
+                self.ensureActivityTicker()
+            }
+        }
+    }
+
+    func clearLastScreenshot(_ url: URL) {
+        if lastScreenshot?.standardizedFileURL == url.standardizedFileURL { lastScreenshot = nil }
+    }
+
+    func openScreenRecordingSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func exportDiagnostics() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Nooksi-Diagnose.txt"
+        panel.allowedContentTypes = [.plainText]
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            Task { @MainActor in
+                let text = """
+                nooksi Diagnose
+                Version: \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                Build: \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1")
+                macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)
+                Gerät: \(DeviceIdentity.current)
+                Zustand: \(self.stateLogLabel)
+                Displayziel: \(self.settings.displayTarget.rawValue)
+                Physische Notch: \(self.currentDisplayHasPhysicalNotch)
+                Shelf-Elemente: \(self.shelf.items.count)
+                Medienquelle: \(self.media.source)
+                Audioausgabe: \(self.systemAudio.deviceName)
+                Software-Lautstärke: \(self.systemAudio.canSetVolume)
+                Bildschirmaufnahme erlaubt: \(self.screenshotCaptureService.hasPermission())
+                """
+                try? text.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
+    private func publish() {
+        state = reducer.state
+        isPinned = reducer.isPinned
+        updateVisibleMediaRefresh()
+    }
+
+    private func updateVisibleMediaRefresh() {
+        let isMediaVisible: Bool
+        switch state {
+        case .compact(.media), .expanded(.media): isMediaVisible = true
+        default: isMediaVisible = false
+        }
+
+        guard isMediaVisible else {
+            visibleMediaRefreshTask?.cancel()
+            visibleMediaRefreshTask = nil
+            return
+        }
+        guard visibleMediaRefreshTask == nil else { return }
+
+        // Browser tabs do not emit a public notification for every SPA/autoplay
+        // transition. Refresh only while the player is actually visible.
+        visibleMediaRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.mediaHub.refresh()
+            }
+        }
+    }
+
+    private var availablePreferredModule: NotchModule {
+        if isModuleEnabled(settings.preferredModule) { return settings.preferredModule }
+        return [.media, .shelf, .screenshots, .agenda].first(where: { isModuleEnabled($0) }) ?? .media
+    }
+
+    private func isModuleEnabled(_ module: NotchModule) -> Bool {
+        let id: FeatureModuleID
+        switch module {
+        case .media: id = .media
+        case .shelf: id = .files
+        case .screenshots: id = .screenshots
+        case .agenda: id = .agenda
+        }
+        let configuration = settings.module(id)
+        return configuration.isEnabled
+    }
+
+    private func prepareForExplicitClose() {
+        mediaHub.cancelPendingRefresh()
+    }
+
+    private func finishHoverExit() {
+        let old = state
+        reducer.reduce(.hoverChanged(false))
+        publish()
+        if old != state {
+            logger.debug("State changed: \(self.stateLogLabel, privacy: .public)")
+        }
+        scheduleCloseIfNeeded()
+    }
+
+    private func handleDragChanged(_ active: Bool) {
+        if active {
+            isFileDragInsideActivationZone = true
+            dragExitTask?.cancel()
+            dragExitTask = nil
+            guard !isFileDragActive else {
+                scheduleDragExpansionIfNeeded()
+                return
+            }
+            dragExpansionTask?.cancel()
+            dragExpansionTask = nil
+            closeTask?.cancel()
+            hoverOpenTask?.cancel()
+            isFileDragActive = true
+            let old = state
+            reducer.reduce(.dragChanged(true))
+            publish()
+            if old != state { logger.debug("State changed: \(self.stateLogLabel, privacy: .public)") }
+            scheduleDragExpansionIfNeeded()
+        } else {
+            isFileDragInsideActivationZone = false
+            guard isFileDragActive else { return }
+            dragExitTask?.cancel()
+            dragExitTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled, let self, self.isFileDragActive else { return }
+                self.dragExitTask = nil
+                self.dragExpansionTask?.cancel()
+                self.dragExpansionTask = nil
+                self.isFileDragActive = false
+                let old = self.state
+                self.reducer.reduce(.dragChanged(false))
+                self.publish()
+                if old != self.state { self.logger.debug("State changed: \(self.stateLogLabel, privacy: .public)") }
+                self.scheduleCloseIfNeeded()
+            }
+        }
+    }
+
+    private func scheduleDragExpansionIfNeeded() {
+        guard dragExpansionTask == nil,
+              isFileDragActive,
+              case .compact(.shelf) = state
+        else { return }
+        dragExpansionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self else { return }
+            self.dragExpansionTask = nil
+            guard self.isFileDragActive, self.isFileDragInsideActivationZone else { return }
+            self.send(.dragExpansionElapsed)
+        }
+    }
+
+    private func scheduleDropConfirmation() {
+        dropConfirmationTask?.cancel()
+        dropConfirmationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.6))
+            guard !Task.isCancelled, let self else { return }
+            self.send(.dropConfirmationElapsed)
+        }
+    }
+
+    private func scheduleCloseIfNeeded() {
+        closeTask?.cancel()
+        let delay: TimeInterval
+        switch state {
+        case .glance(let activity):
+            // Errors remain visible until the user dismisses or opens the overlay.
+            guard activity.kind != .error else { return }
+            delay = activity.expiresAt.map { max(0.1, $0.timeIntervalSinceNow) }
+                ?? settings.autoCloseDelay
+        case .compact, .expanded:
+            delay = settings.autoCloseDelay
+        case .idle: return
+        }
+        closeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.send(.autoClose)
+        }
+    }
+
+    private func ensureActivityTicker() {
+        guard activityTickTask == nil,
+              activities.active.contains(where: { $0.isTimerRunning || $0.expiresAt != nil }) else { return }
+        activityTickTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.activities.tick()
+                if !self.activities.active.contains(where: { $0.isTimerRunning || $0.expiresAt != nil }) {
+                    self.activityTickTask = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private var stateLogLabel: String {
+        switch state {
+        case .idle: "idle"
+        case .glance(let activity): "glance.\(activity.kind.rawValue).\(activity.status.rawValue)"
+        case .compact(let module): "compact.\(module.rawValue)"
+        case .expanded(let module): "expanded.\(module.rawValue)"
+        }
+    }
+
+    private nonisolated static func createZip(source: URL, destination: URL) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", source.path, destination.path]
+            process.terminationHandler = { process in
+                if process.terminationStatus == 0 {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: NSError(
+                        domain: "Nooksi.Archive",
+                        code: Int(process.terminationStatus),
+                        userInfo: [NSLocalizedDescriptionKey: "ditto wurde mit Status \(process.terminationStatus) beendet."]
+                    ))
+                }
+            }
+            do { try process.run() }
+            catch { continuation.resume(throwing: error) }
+        }
+    }
+
+}

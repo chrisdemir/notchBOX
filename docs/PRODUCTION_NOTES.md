@@ -1,16 +1,20 @@
-# Notch Box 1.0 – Architektur und Abnahme
+# nooksi 1.0 – Architektur und Abnahme
 
 ## Betroffene Komponenten
 
-- `NotchStateReducer` bleibt die einzige Quelle für Kontextpriorität, Drag-Lock, Pin und Schließen.
+- `NotchStateReducer` bleibt die einzige Quelle für Overlay-Sichtbarkeit, Drag-Lock, Pin und Schließen.
+- `ActivityCenter` besitzt parallele Aktivitäten, Priorisierung, manuelle Auswahl, Timer-Persistenz und den lokalen Verlauf. Kritische Ereignisse dürfen eine manuelle Kartenauswahl übernehmen; normale Ereignisse nicht.
+- `ClipboardStore` beobachtet das Pasteboard nur nach Opt-in, filtert vertrauliche Typen, dedupliziert lokal und begrenzt den Verlauf auf 25 Einträge.
 - `OverlayCoordinator` besitzt das transparente All-Spaces-Panel, Displaywahl und unterbrechbare Frame-Übergänge.
 - `NotchShape` ist die gemeinsame animierbare Bézier-Form für Idle, Glance, Compact und Expanded.
 - `AppSettingsStore` speichert ein versioniertes typisiertes Payload pro Mac und Geometrie zusätzlich pro Display. Alte Payloads werden mit sicheren Standardwerten ergänzt.
 - `ScreenshotCaptureService`, `SystemActivityMonitor`, `MediaProviderHub` und `ShelfStore` bleiben von der SwiftUI-Oberfläche getrennt.
+- `UpdateController` startet Sparkle nur, wenn Release-Buildsettings eine HTTPS-Feed-URL und einen EdDSA-Public-Key enthalten.
 
 ## API-Grenzen
 
 - Dateiablage, File Promises, Quick Look, Share Sheet, Core Audio, IOKit-Akkuinformationen, Screen-Recording-Berechtigung und Login-Start verwenden öffentliche macOS-APIs.
+- ActivityKit kann Live Activities von iPhone/iPad in der Mac-Menüleiste darstellen, erlaubt nativen macOS-Apps im aktuellen SDK aber nicht, eigene `Activity`-Instanzen zu starten. Timer werden deshalb über ein dynamisches natives `MenuBarExtra` gespiegelt.
 - Interaktive Bereichs- und Fensteraufnahmen werden durch das mit macOS gelieferte `/usr/sbin/screencapture` ausgeführt. Apple stellt für einzelne interaktive Standbilder keine gleichwertige öffentliche Picker-API bereit. Der Aufruf ist in `ScreenshotCaptureService` isoliert und kann später durch ScreenCaptureKit ersetzt werden.
 - Globale Browser-/Fremdmedien verwenden weiterhin die bereits vorhandene, dynamisch geladene MediaRemote-Kompatibilitätsbridge. Music und Spotify besitzen öffentliche Apple-Event-Fallbacks.
 - Der aktuelle Helligkeitswert ist nicht über eine öffentliche macOS-API verfügbar. Der dynamische DisplayServices-Zugriff ist vollständig in `BrightnessCompatibilityBridge` isoliert und fällt auf einen neutralen Wert zurück.
@@ -47,4 +51,7 @@
 - VoiceOver für Medienbuttons, Screenshot-Aktion, Pin, Navigation und Dateiaktionen prüfen.
 - Quick Look mit Leertaste, Finder, Share/AirDrop, Entfernen, fehlende Datei und Neu-Zuordnen testen.
 - Einstellungen und Modulreihenfolge ändern, App neu starten und auf einem zweiten Mac getrennte Werte prüfen.
+- Timer starten, pausieren, App beenden/öffnen und Sleep/Wake testen; kritisches Timer-Ende muss die vorderste Aktivität werden.
+- Clipboard-Opt-in, Deduplizierung, Pinning, 25er-Limit und Passwortmanager-/Concealed-Pasteboard testen.
+- Signature mit Doto (ROND=100), Reduce Transparency, Increase Contrast und Reduce Motion prüfen.
 - Acht Stunden Idle: CPU durchschnittlich unter 1 %, kein stetiges Speicherwachstum, keine dauerhaft laufende Animation.

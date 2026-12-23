@@ -1,0 +1,78 @@
+import Foundation
+import CryptoKit
+
+enum AgendaRange: String, Codable, CaseIterable, Identifiable, Sendable {
+    case today, week, month
+    var id: String { rawValue }
+    var title: String { switch self { case .today: String(localized: "Heute"); case .week: String(localized: "Woche"); case .month: String(localized: "Monat") } }
+}
+
+struct AgendaSettings: Codable, Equatable, Sendable {
+    var range: AgendaRange = .today
+    var automaticHints = true
+    var leadMinutes = 10
+    // nil means all calendars, including ones added later; [] means none.
+    var selectedCalendarIDs: [String]?
+}
+
+struct CalendarEventSnapshot: Identifiable, Equatable, Sendable {
+    var id: String
+    var calendarID: String
+    var calendarName: String
+    var color: [Double]
+    var title: String
+    var start: Date
+    var end: Date
+    var isAllDay: Bool
+    var meetingURL: URL?
+
+    var announcementKey: String {
+        SHA256.hash(data: Data("\(id)|\(start.timeIntervalSinceReferenceDate)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+struct AgendaCalendar: Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    var color: [Double]
+}
+
+enum AgendaLogic {
+    static func days(containing date: Date, range: AgendaRange, calendar: Calendar = .current) -> [Date] {
+        let unit: Calendar.Component = range == .month ? .month : range == .week ? .weekOfYear : .day
+        guard let interval = calendar.dateInterval(of: unit, for: date) else { return [] }
+        var result: [Date] = [], day = interval.start
+        while day < interval.end {
+            result.append(day)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
+            day = next
+        }
+        return result
+    }
+
+    static func events(_ events: [CalendarEventSnapshot], on day: Date, calendar: Calendar = .current) -> [CalendarEventSnapshot] {
+        guard let interval = calendar.dateInterval(of: .day, for: day) else { return [] }
+        return events.filter { $0.start < interval.end && $0.end > interval.start }.sorted {
+            if $0.isAllDay != $1.isAllDay { return $0.isAllDay }
+            return $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start
+        }
+    }
+
+    static func next(_ events: [CalendarEventSnapshot], now: Date) -> CalendarEventSnapshot? {
+        events.filter { !$0.isAllDay && $0.end > now }.sorted { $0.start < $1.start }.first
+    }
+
+    static func due(_ event: CalendarEventSnapshot, now: Date, leadMinutes: Int) -> Bool {
+        !event.isAllDay && event.start > now && event.start.timeIntervalSince(now) <= Double(leadMinutes * 60)
+    }
+
+    static func meetingURL(url: URL?, location: String?, notes: String?) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let text = [location, notes].compactMap { $0 }.joined(separator: "\n")
+        let links = detector?.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url) ?? []
+        return ([url].compactMap { $0 } + links).first { link in
+            guard link.scheme?.lowercased() == "https", let host = link.host?.lowercased(), link.user == nil else { return false }
+            return ["zoom.us", "zoom.com", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+    }
+}

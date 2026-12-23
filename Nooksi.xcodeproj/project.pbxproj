@@ -1,0 +1,174 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* NooksiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001; };
+		A10000000000000000000002 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002; };
+		A10000000000000000000003 /* GlobalHotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003; };
+		A10000000000000000000004 /* QuickLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004; };
+		A10000000000000000000005 /* NotchState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005; };
+		A10000000000000000000006 /* DisplayModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006; };
+		A10000000000000000000007 /* AppSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007; };
+		A10000000000000000000008 /* ShelfStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008; };
+		A10000000000000000000009 /* MediaModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009; };
+		A1000000000000000000000A /* MediaRemoteProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A; };
+		A1000000000000000000000B /* AppleScriptMediaProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000B; };
+		A1000000000000000000000C /* MediaProviderHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C; };
+		A10000000000000000000015 /* BrowserMediaProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016; };
+		A10000000000000000000016 /* ActivityCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017; };
+		A10000000000000000000017 /* ClipboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018; };
+		A10000000000000000000018 /* PremiumDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019; };
+		A10000000000000000000019 /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001A; };
+		A30000000000000000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = D30000000000000000000001 /* Sparkle */; };
+		A1000000000000000000000D /* SystemActivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D; };
+		A1000000000000000000000E /* NotchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E; };
+		A1000000000000000000000F /* OverlayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F; };
+		A10000000000000000000010 /* NotchRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010; };
+		A10000000000000000000011 /* MediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011; };
+		A10000000000000000000012 /* ShelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012; };
+		A10000000000000000000013 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013; };
+		A10000000000000000000014 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000001; };
+		A20000000000000000000001 /* NotchStateReducerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001; };
+		A20000000000000000000002 /* ShelfStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002; };
+		A20000000000000000000003 /* NotchGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000003; };
+		A20000000000000000000004 /* PremiumFeatureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004; };
+		A10000000000000000000020 = {isa = PBXBuildFile; fileRef = B10000000000000000000020; };
+		A10000000000000000000021 = {isa = PBXBuildFile; fileRef = B10000000000000000000021; };
+		A10000000000000000000022 = {isa = PBXBuildFile; fileRef = B10000000000000000000022; };
+		A10000000000000000000024 = {isa = PBXBuildFile; fileRef = B10000000000000000000024; };
+		A20000000000000000000005 = {isa = PBXBuildFile; fileRef = B20000000000000000000005; };
+		A20000000000000000000006 = {isa = PBXBuildFile; fileRef = B20000000000000000000006; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E10000000000000000000001 = {isa = PBXContainerItemProxy; containerPortal = F10000000000000000000001; proxyType = 1; remoteGlobalIDString = F20000000000000000000001; remoteInfo = Nooksi; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B10000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NooksiApp.swift; sourceTree = "<group>"; };
+		B10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKey.swift; sourceTree = "<group>"; };
+		B10000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickLookCoordinator.swift; sourceTree = "<group>"; };
+		B10000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchState.swift; sourceTree = "<group>"; };
+		B10000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaModels.swift; sourceTree = "<group>"; };
+		B1000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRemoteProvider.swift; sourceTree = "<group>"; };
+		B1000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleScriptMediaProvider.swift; sourceTree = "<group>"; };
+		B1000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaProviderHub.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserMediaProvider.swift; sourceTree = "<group>"; };
+		B10000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityCenter.swift; sourceTree = "<group>"; };
+		B10000000000000000000018 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000019 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PremiumDesign.swift; sourceTree = "<group>"; };
+		B1000000000000000000001A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateController.swift; sourceTree = "<group>"; };
+		B1000000000000000000000D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemActivityMonitor.swift; sourceTree = "<group>"; };
+		B1000000000000000000000E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchPanel.swift; sourceTree = "<group>"; };
+		B1000000000000000000000F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayCoordinator.swift; sourceTree = "<group>"; };
+		B10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchRootView.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaView.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfView.swift; sourceTree = "<group>"; };
+		B10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Nooksi.entitlements; sourceTree = "<group>"; };
+		B20000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchStateReducerTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfStoreTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchGeometryTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PremiumFeatureTests.swift; sourceTree = "<group>"; };
+		B30000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		B30000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C10000000000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nooksi.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C10000000000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NooksiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgendaModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarService.swift; sourceTree = "<group>"; };
+		B10000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgendaView.swift; sourceTree = "<group>"; };
+		B10000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B20000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgendaTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystemTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F30000000000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000001 /* Sparkle in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
+		F30000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F40000000000000000000001 = {isa = PBXGroup; children = (F40000000000000000000002, F40000000000000000000008, F40000000000000000000009); sourceTree = "<group>"; };
+		F40000000000000000000002 = {isa = PBXGroup; path = Nooksi; sourceTree = "<group>"; children = (F40000000000000000000003, F40000000000000000000004, F40000000000000000000005, F40000000000000000000006, F40000000000000000000007, F4000000000000000000000A, F4000000000000000000000B, B10000000000000000000024, B10000000000000000000014, B10000000000000000000015); };
+		F40000000000000000000003 = {isa = PBXGroup; path = App; sourceTree = "<group>"; children = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003, B10000000000000000000004); };
+		F40000000000000000000004 = {isa = PBXGroup; path = Core; sourceTree = "<group>"; children = (B10000000000000000000020, B10000000000000000000005, B10000000000000000000006, B10000000000000000000007, B10000000000000000000008, B10000000000000000000017, B10000000000000000000018, B10000000000000000000019); };
+		F40000000000000000000005 = {isa = PBXGroup; path = Media; sourceTree = "<group>"; children = (B10000000000000000000009, B1000000000000000000000A, B10000000000000000000016, B1000000000000000000000B, B1000000000000000000000C); };
+		F40000000000000000000006 = {isa = PBXGroup; path = System; sourceTree = "<group>"; children = (B10000000000000000000021, B1000000000000000000000D, B1000000000000000000001A); };
+		F40000000000000000000007 = {isa = PBXGroup; path = Overlay; sourceTree = "<group>"; children = (B1000000000000000000000E, B1000000000000000000000F); };
+		F40000000000000000000008 = {isa = PBXGroup; path = NooksiTests; sourceTree = "<group>"; children = (B20000000000000000000006, B20000000000000000000005, B20000000000000000000001, B20000000000000000000002, B20000000000000000000003, B20000000000000000000004); };
+		F40000000000000000000009 = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (C10000000000000000000001, C10000000000000000000002); };
+		F4000000000000000000000A = {isa = PBXGroup; path = UI; sourceTree = "<group>"; children = (B10000000000000000000022, B10000000000000000000010, B10000000000000000000011, B10000000000000000000012, B10000000000000000000013); };
+		F4000000000000000000000B = {isa = PBXGroup; path = Resources; sourceTree = "<group>"; children = (D10000000000000000000001); };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F20000000000000000000001 = {isa = PBXNativeTarget; buildConfigurationList = F80000000000000000000002; buildPhases = (F50000000000000000000001, F30000000000000000000001, F60000000000000000000001); buildRules = (); dependencies = (); name = Nooksi; packageProductDependencies = (D30000000000000000000001 /* Sparkle */); productName = Nooksi; productReference = C10000000000000000000001; productType = "com.apple.product-type.application"; };
+		F20000000000000000000002 = {isa = PBXNativeTarget; buildConfigurationList = F80000000000000000000003; buildPhases = (F50000000000000000000002, F30000000000000000000002); buildRules = (); dependencies = (E20000000000000000000001); name = NooksiTests; productName = NooksiTests; productReference = C10000000000000000000002; productType = "com.apple.product-type.bundle.unit-test"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F10000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2600; LastUpgradeCheck = 2600; TargetAttributes = {F20000000000000000000001 = {CreatedOnToolsVersion = 26.0; }; F20000000000000000000002 = {CreatedOnToolsVersion = 26.0; TestTargetID = F20000000000000000000001; }; }; }; buildConfigurationList = F80000000000000000000001; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, de, Base); mainGroup = F40000000000000000000001; packageReferences = (D20000000000000000000001 /* XCRemoteSwiftPackageReference \"Sparkle\" */); productRefGroup = F40000000000000000000009; projectDirPath = ""; projectRoot = ""; targets = (F20000000000000000000001, F20000000000000000000002); };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F60000000000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000024, A10000000000000000000014); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F50000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000022, A10000000000000000000021, A10000000000000000000020, A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000008, A10000000000000000000016, A10000000000000000000017, A10000000000000000000018, A10000000000000000000019, A10000000000000000000009, A1000000000000000000000A, A10000000000000000000015, A1000000000000000000000B, A1000000000000000000000C, A1000000000000000000000D, A1000000000000000000000E, A1000000000000000000000F, A10000000000000000000010, A10000000000000000000011, A10000000000000000000012, A10000000000000000000013); runOnlyForDeploymentPostprocessing = 0; };
+		F50000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A20000000000000000000006, A20000000000000000000005, A20000000000000000000001, A20000000000000000000002, A20000000000000000000003, A20000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E20000000000000000000001 = {isa = PBXTargetDependency; target = F20000000000000000000001; targetProxy = E10000000000000000000001; };
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		D10000000000000000000001 = {isa = PBXVariantGroup; children = (B30000000000000000000001, B30000000000000000000002); name = Localizable.strings; sourceTree = "<group>"; };
+/* End PBXVariantGroup section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		D20000000000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.9.6;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D30000000000000000000001 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D20000000000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
+
+/* Begin XCBuildConfiguration section */
+		F70000000000000000000001 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 26.0; SDKROOT = macosx; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_VERSION = 6.0; }; name = Debug; };
+		F70000000000000000000002 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 26.0; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_VERSION = 6.0; }; name = Release; };
+		F70000000000000000000003 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_ENTITLEMENTS = Nooksi/Nooksi.entitlements; CODE_SIGN_STYLE = Automatic; COMBINE_HIDPI_IMAGES = YES; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Nooksi/Info.plist; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 26.0; PRODUCT_BUNDLE_IDENTIFIER = com.chrisdemir.Nooksi; PRODUCT_MODULE_NAME = Nooksi; PRODUCT_NAME = "$(TARGET_NAME)"; SPARKLE_FEED_URL = ""; SPARKLE_PUBLIC_ED_KEY = ""; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 6.0; }; name = Debug; };
+		F70000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_ENTITLEMENTS = Nooksi/Nooksi.entitlements; CODE_SIGN_STYLE = Automatic; COMBINE_HIDPI_IMAGES = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Nooksi/Info.plist; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 26.0; PRODUCT_BUNDLE_IDENTIFIER = com.chrisdemir.Nooksi; PRODUCT_NAME = "$(TARGET_NAME)"; SPARKLE_FEED_URL = ""; SPARKLE_PUBLIC_ED_KEY = ""; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 6.0; }; name = Release; };
+		F70000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 26.0; PRODUCT_BUNDLE_IDENTIFIER = com.chrisdemir.NooksiTests; PRODUCT_MODULE_NAME = NooksiTests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 6.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nooksi.app/Contents/MacOS/Nooksi"; }; name = Debug; };
+		F70000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 26.0; PRODUCT_BUNDLE_IDENTIFIER = com.chrisdemir.NooksiTests; PRODUCT_MODULE_NAME = NooksiTests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 6.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nooksi.app/Contents/MacOS/Nooksi"; }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F80000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (F70000000000000000000001, F70000000000000000000002); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		F80000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (F70000000000000000000003, F70000000000000000000004); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		F80000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (F70000000000000000000005, F70000000000000000000006); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = F10000000000000000000001;
+}
