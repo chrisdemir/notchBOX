@@ -30,6 +30,28 @@ enum GlobalShortcutChoice: String, Codable, CaseIterable, Identifiable, Sendable
     }
 }
 
+/// Opens the clipboard history directly.
+enum ClipboardShortcutChoice: String, Codable, CaseIterable, Identifiable, Sendable {
+    case controlOptionV, controlOptionC, off
+
+    var id: String { rawValue }
+    var keyCode: UInt32? {
+        switch self {
+        case .controlOptionV: UInt32(kVK_ANSI_V)
+        case .controlOptionC: UInt32(kVK_ANSI_C)
+        case .off: nil
+        }
+    }
+    static let modifiers = UInt32(controlKey | optionKey)
+    var title: String {
+        switch self {
+        case .controlOptionV: "⌃⌥V"
+        case .controlOptionC: "⌃⌥C"
+        case .off: String(localized: "Aus")
+        }
+    }
+}
+
 enum FeatureModuleID: String, Codable, CaseIterable, Identifiable, Sendable {
     case media, files, screenshots, agenda
     var id: String { rawValue }
@@ -48,6 +70,14 @@ struct FeatureModuleConfiguration: Codable, Equatable, Identifiable, Sendable {
 enum ScreenshotCaptureMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case area, window, display
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .area: String(localized: "Bereich")
+        case .window: String(localized: "Fenster")
+        case .display: String(localized: "Bildschirm")
+        }
+    }
 }
 
 struct ScreenshotSettings: Codable, Equatable, Sendable {
@@ -60,6 +90,16 @@ struct ScreenshotSettings: Codable, Equatable, Sendable {
     var areaShortcutKeyCode: UInt32 = 18
     var windowShortcutKeyCode: UInt32 = 19
     var displayShortcutKeyCode: UInt32 = 20
+
+    func shortcutTitle(for mode: ScreenshotCaptureMode) -> String {
+        let keyCode = switch mode {
+        case .area: areaShortcutKeyCode
+        case .window: windowShortcutKeyCode
+        case .display: displayShortcutKeyCode
+        }
+        let digits: [UInt32: String] = [18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6"]
+        return digits[keyCode].map { "⌃⌥⌘" + $0 } ?? ""
+    }
 }
 
 struct AudioSettings: Codable, Equatable, Sendable {
@@ -100,6 +140,10 @@ final class AppSettingsStore: ObservableObject {
     @Published var showsClipboardFeedback: Bool { didSet { save() } }
     /// Moves menu-bar items out from behind the artificial island.
     @Published var menuBarAvoidsIsland: Bool { didSet { save() } }
+    /// Off by default, because it needs the Accessibility permission.
+    @Published var islandAvoidsMenus: Bool { didSet { save() } }
+    @Published var playsTimerSound: Bool { didSet { save() } }
+    @Published var clipboardShortcut: ClipboardShortcutChoice { didSet { save() } }
     @Published private var storedDisplaySettings: DisplaySettings
     var displaySettings: DisplaySettings {
         get { storedDisplaySettings }
@@ -142,6 +186,9 @@ final class AppSettingsStore: ObservableObject {
         var weather: WeatherSettings?
         var showsClipboardFeedback: Bool?
         var menuBarAvoidsIsland: Bool?
+        var islandAvoidsMenus: Bool?
+        var playsTimerSound: Bool?
+        var clipboardShortcut: ClipboardShortcutChoice?
         var displaySettingsByID: [String: DisplaySettings] = [:]
     }
 
@@ -175,6 +222,9 @@ final class AppSettingsStore: ObservableObject {
         weather = payload.weather ?? WeatherSettings()
         showsClipboardFeedback = payload.showsClipboardFeedback ?? false
         menuBarAvoidsIsland = payload.menuBarAvoidsIsland ?? true
+        islandAvoidsMenus = payload.islandAvoidsMenus ?? false
+        playsTimerSound = payload.playsTimerSound ?? true
+        clipboardShortcut = payload.clipboardShortcut ?? .controlOptionV
         var migratedDisplaySettings = payload.displaySettingsByID
         if let storedPayload, Self.storedSchemaVersion(storedPayload) < 12 {
             // Version 12 replaced the look and the opening behaviour. Choices such
@@ -253,7 +303,8 @@ final class AppSettingsStore: ObservableObject {
         globalShortcut = .controlOptionN; shelfRetention = .session; autoCollectScreenshots = true; clipboardHistoryEnabled = false
         mirrorTimersInMenuBar = false; hasCompletedOnboarding = false
         preferredModule = .media
-        modules = FeatureModuleConfiguration.defaults; agenda = AgendaSettings(); screenshots = ScreenshotSettings(); audio = AudioSettings(); weather = WeatherSettings(); showsClipboardFeedback = false; menuBarAvoidsIsland = true
+        modules = FeatureModuleConfiguration.defaults; agenda = AgendaSettings(); screenshots = ScreenshotSettings(); audio = AudioSettings(); weather = WeatherSettings(); showsClipboardFeedback = false; menuBarAvoidsIsland = true; islandAvoidsMenus = false
+        playsTimerSound = true; clipboardShortcut = .controlOptionV
         displaySettingsByID.removeAll(); displaySettings = DisplaySettings()
         save()
     }
@@ -283,6 +334,9 @@ final class AppSettingsStore: ObservableObject {
             weather: weather,
             showsClipboardFeedback: showsClipboardFeedback,
             menuBarAvoidsIsland: menuBarAvoidsIsland,
+            islandAvoidsMenus: islandAvoidsMenus,
+            playsTimerSound: playsTimerSound,
+            clipboardShortcut: clipboardShortcut,
             displaySettingsByID: displaySettingsByID
         )
         defaults.set(try? JSONEncoder().encode(payload), forKey: key)

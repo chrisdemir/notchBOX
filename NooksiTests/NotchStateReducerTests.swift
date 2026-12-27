@@ -550,4 +550,29 @@ struct NotchStateReducerTests {
         #expect(reducer.reduce(.outsideClicked) == .expanded(.shelf))
         #expect(reducer.reduce(.autoClose) == .expanded(.shelf))
     }
+
+    @Test func fullScreenKeepsNoticesAwayButOpensOnPurpose() {
+        var reducer = NotchStateReducer()
+        reducer.reduce(.filesDropped(1))
+        reducer.reduce(.fullScreenChanged(true))
+        #expect(reducer.state == .idle)
+        reducer.reduce(.activity(.shelf(count: 1)))
+        #expect(reducer.state == .idle)
+        reducer.reduce(.shortcut)
+        #expect(reducer.state != .idle)
+        reducer.reduce(.dismiss)
+        reducer.reduce(.filesDropped(1))
+        #expect(reducer.state == .idle)
+        reducer.reduce(.fullScreenChanged(false))
+        reducer.reduce(.activity(.shelf(count: 1)))
+        #expect(reducer.state != .idle)
+    }
+
+    @Test func aCaptureNeverBecomesThePageToReturnTo() {
+        var reducer = NotchStateReducer(selectedModule: .agenda)
+        #expect(reducer.reduce(.capturePresented) == .expanded(.screenshots))
+        #expect(reducer.selectedModule == .agenda)
+        _ = reducer.reduce(.dismiss)
+        #expect(reducer.reduce(.shortcut) == .expanded(.agenda))
+    }
 }

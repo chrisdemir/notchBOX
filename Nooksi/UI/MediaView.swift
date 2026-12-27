@@ -44,7 +44,7 @@ struct MediaHeroView: View {
         guard !model.media.title.isEmpty else { return false }
         switch model.state {
         case .idle:
-            guard !model.currentDisplayHasPhysicalNotch else { return false }
+            guard !model.currentDisplayHasPhysicalNotch, !model.isFullScreen else { return false }
             if case .media = IdleIslandView.content(model: model, now: Date()) { return true }
             return false
         case .expanded(let module): return module == .media
@@ -69,9 +69,9 @@ struct MediaHeroView: View {
                 .frame(width: max(0, frames.title.width / frames.titleScale), height: frames.title.height, alignment: .leading)
                 .scaleEffect(frames.titleScale, anchor: .leading)
                 .opacity(model.media.isPlaying || isOpen ? 1 : 0.66)
-                .opacity(!isOpen && size.width < IdleIslandView.detailWidth ? 0 : 1)
+                .opacity(isOpen || model.showsIdleDetails ? 1 : 0)
                 .offset(x: frames.title.minX, y: frames.title.minY)
-            EqualizerBars(color: isOpen ? .white.opacity(0.85) : artwork.palette.color, isPlaying: model.media.isPlaying)
+            EqualizerBars(color: isOpen ? .white.opacity(0.85) : artwork.palette.color, isPlaying: model.media.isPlaying && isVisible)
                 .frame(width: Self.barsWidth, height: 14)
                 .opacity(showsControls || (isOpen && !model.media.isPlaying) ? 0 : 1)
                 .offset(x: frames.bars.x, y: frames.bars.y)

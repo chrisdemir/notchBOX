@@ -55,6 +55,23 @@ struct SystemMediaAndWeatherTests {
         #expect(resolve(.empty, since: nil, []) == .clock)
     }
 
+    @Test func aTimerWaitsOnlyForMusicThatPlays() {
+        let now = Date()
+        let event = CalendarEventSnapshot(id: "1", calendarID: "c", calendarName: "", color: [], title: "Termin", start: now.addingTimeInterval(600), end: now.addingTimeInterval(1_200), isAllDay: false, meetingURL: nil)
+        let timer = ActivityDescriptor(id: "t", kind: .timer, priority: .userAction, title: "Timer", subtitle: "", symbol: "timer",
+                                       timer: .init(originalDuration: 60, remainingDuration: 60, deadline: now.addingTimeInterval(60)))
+        var playing = MediaSnapshot(title: "Song"); playing.isPlaying = true
+        func resolve(_ mode: AmbientNotchMode, _ media: MediaSnapshot, _ events: [CalendarEventSnapshot] = []) -> AmbientNotchContent? {
+            AmbientNotchResolver.resolve(mode: mode, hasPhysicalNotch: false, media: media, mediaPausedSince: media.isPlaying ? nil : now, timer: timer, events: events, enabledModules: NotchModule.allCases, now: now)
+        }
+        #expect(resolve(.smart, playing, [event]) == .media(playing))
+        #expect(resolve(.smart, MediaSnapshot(title: "Song"), [event]) == .timer(timer))
+        #expect(resolve(.media, .empty) == .timer(timer))
+        #expect(resolve(.agenda, playing, [event]) == .agenda(event))
+        #expect(resolve(.agenda, playing) == .timer(timer))
+        #expect(resolve(.off, .empty) == nil)
+    }
+
     @Test func weatherRequestOnlyContainsACoarseLocation() throws {
         let url = WeatherAPI.url(latitude: 52.520008, longitude: -13.404954).absoluteString
         #expect(url.contains("latitude=52.5&"))

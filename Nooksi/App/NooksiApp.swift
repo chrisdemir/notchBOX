@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let areaScreenshotHotKey = GlobalHotKey(id: 2)
     private let windowScreenshotHotKey = GlobalHotKey(id: 3)
     private let displayScreenshotHotKey = GlobalHotKey(id: 4)
+    private let clipboardHotKey = GlobalHotKey(id: 5)
+    private var clipboardShortcutObserver: AnyCancellable?
     private var shortcutObserver: AnyCancellable?
     private var screenshotShortcutObserver: AnyCancellable?
     private var onboardingWindow: NSWindow?
@@ -46,6 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey.action = { [weak model] in model?.send(.shortcut) }
         registerMainHotKey(model.settings.globalShortcut)
         registerScreenshotHotKeys(model.settings.screenshots)
+        clipboardHotKey.action = { [weak model] in model?.toggleClipboard() }
+        // Both values arrive right away, so this also registers it at launch.
+        clipboardShortcutObserver = model.settings.$clipboardShortcut.combineLatest(model.settings.$modules)
+            .map { shortcut, modules in modules.contains { $0.id == .files && $0.isEnabled } ? shortcut : .off }
+            .removeDuplicates()
+            .sink { [weak self] shortcut in Task { @MainActor in self?.registerClipboardHotKey(shortcut) } }
         shortcutObserver = model.settings.$globalShortcut.dropFirst().sink { [weak self] shortcut in
             Task { @MainActor in self?.registerMainHotKey(shortcut) }
         }
@@ -60,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         menuBarController?.stop()
         overlay?.stop()
-        model.stop(); hotKey.unregister(); areaScreenshotHotKey.unregister(); windowScreenshotHotKey.unregister(); displayScreenshotHotKey.unregister()
+        model.stop(); hotKey.unregister(); areaScreenshotHotKey.unregister(); windowScreenshotHotKey.unregister(); displayScreenshotHotKey.unregister(); clipboardHotKey.unregister()
     }
 
     private func registerScreenshotHotKeys(_ settings: ScreenshotSettings) {
@@ -71,6 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         areaScreenshotHotKey.register(keyCode: settings.areaShortcutKeyCode, modifiers: modifiers)
         windowScreenshotHotKey.register(keyCode: settings.windowShortcutKeyCode, modifiers: modifiers)
         displayScreenshotHotKey.register(keyCode: settings.displayShortcutKeyCode, modifiers: modifiers)
+    }
+
+    private func registerClipboardHotKey(_ shortcut: ClipboardShortcutChoice) {
+        guard let keyCode = shortcut.keyCode else {
+            clipboardHotKey.unregister()
+            model.updateClipboardHotKeyStatus(noErr)
+            return
+        }
+        model.updateClipboardHotKeyStatus(clipboardHotKey.register(keyCode: keyCode, modifiers: ClipboardShortcutChoice.modifiers))
     }
 
     private func registerMainHotKey(_ shortcut: GlobalShortcutChoice) {

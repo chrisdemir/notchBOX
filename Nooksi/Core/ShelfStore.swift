@@ -216,11 +216,15 @@ final class ScreenshotCaptureService {
             if !hasPermission() { throw ScreenshotCaptureError.permissionDenied }
             throw ScreenshotCaptureError.launchFailed("screencapture beendet mit Status \(status)")
         }
-        if settings.copyToClipboard, let image = NSImage(contentsOf: url) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([image])
-        }
+        if settings.copyToClipboard { Self.copyImage(at: url) }
         return url
+    }
+
+    @discardableResult
+    static func copyImage(at url: URL, to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let image = NSImage(contentsOf: url) else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([image])
     }
 
     private func run(_ arguments: [String]) async throws -> Int32 {

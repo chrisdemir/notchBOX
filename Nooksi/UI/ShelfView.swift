@@ -471,6 +471,7 @@ private struct ShelfThumbnail: View {
 
 struct ScreenshotModuleView: View {
     @ObservedObject var model: AppModel
+    @State private var hasCopied = false
 
     var body: some View {
         HStack(spacing: 18) {
@@ -479,30 +480,46 @@ struct ScreenshotModuleView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Screenshot")
                     .font(NooksiTypography.font(size: 16, weight: .semibold))
-                Text("Wähle eine Aufnahmeart. Die Notch wird während der Aufnahme automatisch ausgeblendet.")
+                Text(model.lastScreenshot == nil
+                    ? "Wähle eine Aufnahmeart. Die Notch wird während der Aufnahme automatisch ausgeblendet."
+                    : "Ziehe die Vorschau direkt in eine andere App.")
                     .font(NooksiTypography.font(size: 11))
                     .foregroundStyle(PremiumDesignTokens.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Group {
                     HStack(spacing: NooksiControlTokens.controlSpacing) {
-                        captureButton("Bereich", icon: "viewfinder", mode: .area)
-                        captureButton("Fenster", icon: "macwindow", mode: .window)
-                        captureButton("Display", icon: "display", mode: .display)
+                        captureButton(icon: "viewfinder", mode: .area)
+                        captureButton(icon: "macwindow", mode: .window)
+                        captureButton(icon: "display", mode: .display)
                     }
                 }
 
                 if let url = model.lastScreenshot {
-                    Group {
-                        HStack(spacing: NooksiControlTokens.compactControlSpacing) {
+                    HStack(spacing: NooksiControlTokens.compactControlSpacing) {
+                        Group {
+                            Button { hasCopied = ScreenshotCaptureService.copyImage(at: url) } label: {
+                                Label(hasCopied ? "Kopiert" : "Kopieren", systemImage: hasCopied ? "checkmark" : "doc.on.doc")
+                            }
                             Button("Öffnen") { NSWorkspace.shared.open(url) }
-                            Button("Im Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                            ShareLink(item: url) { Label("Teilen", systemImage: "square.and.arrow.up") }
-                            Button("Entfernen") { remove(url) }
                         }
                         .buttonStyle(NooksiPillButtonStyle())
+                        Group {
+                            Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { iconLabel("folder") }
+                                .help("Im Finder zeigen").accessibilityLabel("Im Finder zeigen")
+                            ShareLink(item: url) { iconLabel("square.and.arrow.up") }
+                                .help("Teilen").accessibilityLabel("Teilen")
+                            Button { remove(url) } label: { iconLabel("trash") }
+                                .help("Entfernen").accessibilityLabel("Entfernen")
+                        }
+                        .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
                     }
-                    .font(NooksiTypography.font(size: 10, weight: .medium))
+                    .task(id: hasCopied) {
+                        guard hasCopied else { return }
+                        try? await Task.sleep(for: .seconds(1.6))
+                        hasCopied = false
+                    }
+                    .onChange(of: url) { hasCopied = false }
                 }
 
                 if let error = model.screenshotError {
@@ -524,6 +541,13 @@ struct ScreenshotModuleView: View {
                     .scaledToFit()
                     .frame(width: 200, height: 126)
                     .clipped()
+                    .overlay {
+                        ShelfFileDragSurface(
+                            urls: [url], label: String(localized: "Letzte Aufnahme"),
+                            opened: { NSWorkspace.shared.open(url) }
+                        ) { active in model.send(.interactionChanged(active)) }
+                    }
+                    .help("In eine andere App ziehen, Doppelklick öffnet")
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "camera.viewfinder").font(NooksiTypography.font(size: 28, weight: .light))
@@ -535,12 +559,16 @@ struct ScreenshotModuleView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func captureButton(_ title: String, icon: String, mode: ScreenshotCaptureMode) -> some View {
+    private func iconLabel(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).quietSymbol()
+    }
+
+    private func captureButton(icon: String, mode: ScreenshotCaptureMode) -> some View {
         Button { model.captureScreenshot(mode) } label: {
-            Label(title, systemImage: icon)
+            Label(mode.title, systemImage: icon)
         }
         .buttonStyle(NooksiPillButtonStyle())
-        .accessibilityLabel("Screenshot: \(title)")
+        .accessibilityLabel("Screenshot: \(mode.title)")
     }
 
     private func remove(_ url: URL) {

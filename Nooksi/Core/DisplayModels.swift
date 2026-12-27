@@ -29,7 +29,7 @@ enum NotchMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
 /// What can stand beside a camera housing while the island is closed.
 enum NotchAccessory: String, Codable, CaseIterable, Identifiable, Sendable {
-    case none, waveform, cover, playPause, next, agenda, weather
+    case none, waveform, cover, playPause, next, agenda, weather, timer
     var id: String { rawValue }
 
     /// Fixed, so the island never changes its width while a text changes.
@@ -40,18 +40,20 @@ enum NotchAccessory: String, Codable, CaseIterable, Identifiable, Sendable {
         case .cover: 36
         case .agenda: 68
         case .weather: 60
+        case .timer: 76
         }
     }
 
     /// Resting on a playback button must not open the island.
     var isControl: Bool { self == .playPause || self == .next }
 
-    func isAvailable(hasMedia: Bool, hasEvent: Bool, hasWeather: Bool) -> Bool {
+    func isAvailable(hasMedia: Bool, hasEvent: Bool, hasWeather: Bool, hasTimer: Bool) -> Bool {
         switch self {
         case .none: false
         case .waveform, .cover, .playPause, .next: hasMedia
         case .agenda: hasEvent
         case .weather: hasWeather
+        case .timer: hasTimer
         }
     }
 }
@@ -84,6 +86,7 @@ enum AmbientNotchMode: String, Codable, CaseIterable, Identifiable, Sendable {
 enum AmbientNotchContent: Equatable, Sendable {
     case media(MediaSnapshot)
     case agenda(CalendarEventSnapshot)
+    case timer(ActivityDescriptor)
     case clock
     case shortcuts([NotchModule])
 }
@@ -99,6 +102,7 @@ enum AmbientNotchResolver {
         hasPhysicalNotch: Bool,
         media: MediaSnapshot,
         mediaPausedSince: Date? = nil,
+        timer: ActivityDescriptor? = nil,
         events: [CalendarEventSnapshot],
         enabledModules: [NotchModule],
         now: Date
@@ -107,12 +111,15 @@ enum AmbientNotchResolver {
         let hasMedia = !media.title.isEmpty && enabledModules.contains(.media)
         let isRecent = isRecent(media, pausedSince: mediaPausedSince, now: now)
         let event = nextEvent(events, now: now)
+        let fallback: AmbientNotchContent = timer.map { .timer($0) } ?? .clock
         switch mode {
         case .smart:
-            if hasMedia, isRecent { return .media(media) }
+            // A timer only gives way to something that is really playing.
+            if hasMedia, isRecent, media.isPlaying || timer == nil { return .media(media) }
+            if let timer { return .timer(timer) }
             return event.map { .agenda($0) } ?? .clock
-        case .media: return hasMedia ? .media(media) : .clock
-        case .agenda: return event.map { .agenda($0) } ?? .clock
+        case .media: return hasMedia ? .media(media) : fallback
+        case .agenda: return event.map { .agenda($0) } ?? fallback
         case .shortcuts: return enabledModules.isEmpty ? .clock : .shortcuts(enabledModules)
         case .off: return nil
         }
@@ -309,13 +316,24 @@ struct NotchGeometry: Equatable {
     static let idleControlInset: CGFloat = 4
     /// Small shoulders that continue those of a real camera housing.
     static let housingShoulder: CGFloat = 6
+    /// Room for the cover and the bars, even beside very long menus.
+    static let minimumIdleWidth: CGFloat = 90
+    static let menuDistance: CGFloat = 4
 
     let size: CGSize
     let cornerRadius: CGFloat
-    /// Distance from the middle of the display, for uneven sides of a housing.
+    /// Distance from the middle of the display: uneven sides of a housing, or
+    /// an island that makes room for menus.
     var centerOffset: CGFloat = 0
     /// Nil where the settings decide.
     var shoulder: CGFloat?
+
+    /// How much the closed island gives up on its left for the menus.
+    static func menuInset(menusEnd: CGFloat, notchWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
+        guard menusEnd > 0 else { return 0 }
+        let overlap = menusEnd + menuDistance - (screenWidth - notchWidth) / 2
+        return min(max(0, overlap), max(0, notchWidth - minimumIdleWidth)).rounded(.up)
+    }
 
     static func resolve(
         state: NotchState,
@@ -324,6 +342,7 @@ struct NotchGeometry: Equatable {
         notchSize: CGSize,
         settings: DisplaySettings,
         accessories: NotchAccessories = .empty,
+        menuInset: CGFloat = 0,
         shelfRows: Int = 0,
         agendaHeight: CGFloat = AgendaLayout.maximumHeight,
         screenSize: CGSize = .init(width: 10_000, height: 10_000)
@@ -338,11 +357,15 @@ struct NotchGeometry: Equatable {
             )
         }
         let requested: CGSize
+        var centerOffset: CGFloat = 0
         switch state {
         case .idle:
             let grows = isHovering && notchSize.height > 0
+            // Beside menus only the right edge grows.
+            let growth = grows ? hoverGrowth.width * (menuInset > 0 ? 0.5 : 1) : 0
+            if menuInset > 0 { centerOffset = (menuInset + growth) / 2 }
             requested = .init(
-                width: notchSize.width + (grows ? hoverGrowth.width : 0),
+                width: notchSize.width - menuInset + growth,
                 height: notchSize.height + (grows ? hoverGrowth.height : 0)
             )
         case .glance:
@@ -357,7 +380,8 @@ struct NotchGeometry: Equatable {
             case .agenda: agendaHeight
             }
             requested = .init(
-                width: max(460, max(hasPhysicalNotch ? notchSize.width + 280 : 0, CGFloat(settings.expandedWidth) * scale)),
+                // Each side of a housing has room for every button of the navigation row.
+                width: max(460, max(hasPhysicalNotch ? notchSize.width + 330 : 0, CGFloat(settings.expandedWidth) * scale)),
                 height: max(150, module == .media ? height * scale : height)
             )
         }
@@ -370,7 +394,7 @@ struct NotchGeometry: Equatable {
         case .glance: min(CGFloat(settings.cornerRadius) * 0.86, size.height * 0.4)
         case .expanded: CGFloat(settings.cornerRadius)
         }
-        return .init(size: size, cornerRadius: radius)
+        return .init(size: size, cornerRadius: radius, centerOffset: centerOffset)
     }
 
     /// The constant panel size: the largest island plus room for its shadow.

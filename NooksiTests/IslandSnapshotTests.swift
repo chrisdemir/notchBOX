@@ -104,10 +104,65 @@ struct IslandSnapshotTests {
         model.send(.filesDropped(3)); try await render(model, "housing-glance", housing: housing)
     }
 
+    /// During a film the closed island is one black surface of unchanged size.
+    @Test @MainActor func fullScreenLeavesTheIslandBlack() async throws {
+        let model = try await Self.model()
+        model.updateDisplay(hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), screenSize: .init(width: 1_440, height: 900), scale: 2)
+        model.receiveMediaSnapshot(MediaSnapshot(
+            title: "Night Drive", artist: "Aurora Lane", source: "Safari", duration: 247, elapsed: 83, isPlaying: true,
+            artworkData: try cover([.systemOrange, .systemPink, .systemIndigo]), artworkIdentifier: "square", capabilities: [.playPause]
+        ))
+        model.updateMenus(end: 690, isTrusted: true)
+        try await render(model, "menus")
+        model.updateMenus(end: 0, isTrusted: true)
+        let size = model.geometry.size
+        for name in ["fullscreen", "fullscreen-left"] {
+            model.setFullScreen(name == "fullscreen")
+            let bitmap = try await render(model, name)
+            #expect(model.geometry.size == size)
+            let scale = CGFloat(bitmap.pixelsWide) / 700
+            var brightest: CGFloat = 0
+            for x in stride(from: (350 - 130) * scale, to: (350 + 130) * scale, by: 2) {
+                for y in stride(from: 4 * scale, to: 26 * scale, by: 2) {
+                    let color = try #require(bitmap.colorAt(x: Int(x), y: Int(y))?.usingColorSpace(.deviceRGB))
+                    brightest = max(brightest, color.redComponent)
+                }
+            }
+            #expect(name == "fullscreen" ? brightest < 0.02 : brightest > 0.5, "\(name) \(brightest)")
+        }
+    }
+
+    /// Capture and timer beside the menu, also where a housing leaves little room.
+    @Test @MainActor func quickActionsAndTimersRender() async throws {
+        let model = try await Self.model()
+        let screen = CGSize(width: 1_440, height: 900)
+        model.updateDisplay(hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), screenSize: screen, scale: 2)
+        let id = try #require(model.startTimer(minutes: 25))
+        try await render(model, "timer-idle")
+        model.toggleTimer(id); try await render(model, "timer-idle-paused"); model.toggleTimer(id)
+        model.send(.openExpanded(.media)); try await render(model, "timer-open")
+        let capture = FileManager.default.temporaryDirectory.appendingPathComponent("nooksi-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: capture) }
+        try cover([.systemTeal, .systemGreen], wide: true).write(to: capture)
+        model.presentCapture(capture); try await render(model, "capture")
+
+        let housing = CGSize(width: 185, height: 32)
+        model.settings.displaySettings.expandedWidth = 520
+        model.settings.displaySettings.expandedScale = 0.75
+        model.updateDisplay(hasPhysicalNotch: true, notchSize: housing, screenSize: screen, scale: 2)
+        model.send(.openExpanded(.shelf)); model.send(.pinToggled)
+        try await render(model, "timer-narrow-housing", housing: housing)
+        model.cancelTimer(id); try await render(model, "narrow-housing", housing: housing)
+        model.send(.dismiss); model.startTimer(minutes: 90)
+        try await render(model, "timer-idle-housing", housing: housing)
+    }
+
     @Test(arguments: SettingsSection.allCases) @MainActor
     func settingsPagesRender(section: SettingsSection) async throws {
         let model = try await Self.model()
         model.updateDisplay(hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), screenSize: .init(width: 1_440, height: 900), scale: 2)
+        // Shows the hint about the missing permission as well.
+        model.settings.islandAvoidsMenus = true
         if section == .island || section == .audio {
             model.receiveMediaSnapshot(MediaSnapshot(
                 title: "Night Drive", artist: "Aurora Lane", source: "Safari", duration: 247, elapsed: 83, isPlaying: true,
@@ -151,7 +206,8 @@ struct IslandSnapshotTests {
         }
     }
 
-    @MainActor private func render(_ model: AppModel, _ name: String, housing: CGSize? = nil) async throws {
+    @discardableResult
+    @MainActor private func render(_ model: AppModel, _ name: String, housing: CGSize? = nil) async throws -> NSBitmapImageRep {
         let size = NSSize(width: 700, height: 440)
         let bitmap = try await write(NotchRootView(model: model)
             .frame(width: size.width, height: size.height)
@@ -173,6 +229,7 @@ struct IslandSnapshotTests {
                 #expect(color.redComponent > 0.4, "\(name) at \(x)")
             }
         }
+        return bitmap
     }
 
     /// Draws into an image. The window is never put on the screen.

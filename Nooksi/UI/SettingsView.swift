@@ -250,6 +250,7 @@ extension NotchAccessory {
         case .next: String(localized: "Nächster Titel")
         case .agenda: String(localized: "Nächster Termin")
         case .weather: String(localized: "Wetter")
+        case .timer: String(localized: "Timer")
         }
     }
 }
@@ -320,6 +321,16 @@ private struct IslandSettingsView: View {
         if !(display.notchMode == .automatic && model.currentDisplayHasPhysicalNotch) {
             SettingsCard("Menüleiste", footer: "Symbole, die unter der Notch lägen, stehen dann links davon. Reicht der Platz nicht, blendet macOS sie aus.") {
                 SettingsToggle("Menüleisten-Symbole ausweichen lassen", isOn: $settings.menuBarAvoidsIsland)
+            }
+        }
+
+        if !model.currentDisplayHasPhysicalNotch {
+            SettingsCard(footer: "Reichen die Menüs einer App bis unter die Insel, wird sie links schmaler. nooksi liest dafür nur die Position der Menüs und braucht die Freigabe „Bedienungshilfen“.") {
+                SettingsToggle("App-Menüs ausweichen", isOn: $settings.islandAvoidsMenus)
+                if settings.islandAvoidsMenus, !model.isAccessibilityTrusted {
+                    SettingsRow("Freigabe") { Button("Erteilen …") { model.requestAccessibility() } }
+                    SettingsWarning("Die Freigabe fehlt noch. Steht nooksi nach einem Update schon in der Liste, entferne den Eintrag und füge ihn neu hinzu.")
+                }
             }
         }
 
@@ -538,12 +549,14 @@ private struct CalendarWeatherSettingsView: View {
 }
 
 private struct ClipboardSettingsView: View {
+    @ObservedObject var model: AppModel
     @ObservedObject private var settings: AppSettingsStore
     @ObservedObject private var clipboard: ClipboardStore
 
     init(model: AppModel) {
         _settings = ObservedObject(wrappedValue: model.settings)
         _clipboard = ObservedObject(wrappedValue: model.clipboard)
+        self.model = model
     }
 
     var body: some View {
@@ -556,6 +569,13 @@ private struct ClipboardSettingsView: View {
                     SettingsValue(String(format: String(localized: "%lld von %lld"), clipboard.entries.count, ClipboardStore.maximumEntryCount))
                     Button("Löschen") { clipboard.clear() }.disabled(clipboard.entries.isEmpty)
                 }
+            }
+        }
+        SettingsCard("Tastatur") {
+            SettingsMenu("Zwischenablage öffnen", selection: $settings.clipboardShortcut, options: ClipboardShortcutChoice.allCases.map { ($0, $0.title) })
+                .disabled(!settings.module(.files).isEnabled)
+            if model.hasClipboardHotKeyConflict {
+                SettingsWarning("Dieser Shortcut wird bereits von macOS oder einer anderen App verwendet. Wähle eine Alternative.")
             }
         }
         SettingsCard("Passwörter") {
@@ -589,15 +609,15 @@ private struct ScreenshotSettingsView: View {
             }
         }
 
-        SettingsCard("Aufnahme") {
+        SettingsCard("Aufnahme", footer: "Das Kamera-Symbol in der geöffneten Insel startet die Standard-Aufnahme, ein Rechtsklick zeigt die anderen.") {
             SettingsRow("Standard-Aufnahme") {
-                NooksiSegments(values: ScreenshotCaptureMode.allCases, selection: $settings.screenshots.defaultMode, title: Self.name)
+                NooksiSegments(values: ScreenshotCaptureMode.allCases, selection: $settings.screenshots.defaultMode, title: \.title)
                     .frame(width: 270)
             }
             SettingsRow("Testaufnahme") {
                 HStack(spacing: 6) {
                     ForEach(ScreenshotCaptureMode.allCases) { mode in
-                        Button(Self.name(mode)) { model.captureScreenshot(mode) }
+                        Button(mode.title) { model.captureScreenshot(mode) }
                     }
                 }
             }
@@ -620,14 +640,6 @@ private struct ScreenshotSettingsView: View {
             SettingsMenu("Bereich", selection: $settings.screenshots.areaShortcutKeyCode, options: [(18, "⌃⌥⌘1"), (21, "⌃⌥⌘4")])
             SettingsMenu("Fenster", selection: $settings.screenshots.windowShortcutKeyCode, options: [(19, "⌃⌥⌘2"), (23, "⌃⌥⌘5")])
             SettingsMenu("Bildschirm", selection: $settings.screenshots.displayShortcutKeyCode, options: [(20, "⌃⌥⌘3"), (22, "⌃⌥⌘6")])
-        }
-    }
-
-    private static func name(_ mode: ScreenshotCaptureMode) -> String {
-        switch mode {
-        case .area: String(localized: "Bereich")
-        case .window: String(localized: "Fenster")
-        case .display: String(localized: "Bildschirm")
         }
     }
 
@@ -682,6 +694,7 @@ private struct ActivitySettingsView: View {
     var body: some View {
         SettingsCard("Hinweise") {
             SettingsToggle("Systemstatus anzeigen", detail: "Akkustand, Laden und Wechsel der Audioausgabe", isOn: $settings.audio.showsSystemStatus)
+            SettingsToggle("Ton beim Timer-Ende", isOn: $settings.playsTimerSound)
             SettingsToggle("Timer zusätzlich in der Menüleiste anzeigen", isOn: $settings.mirrorTimersInMenuBar)
         }
         SettingsCard("Verlauf") {

@@ -5,15 +5,20 @@ Native macOS island for Macs with and without a camera housing. At rest it is as
 ## Premium features
 
 - Priority-based Live Activity carousel with persistent, pausable timers and a local ten-item history
+- Capture and timer one click away in the open island; a right click on the camera offers the other kinds of capture
+- A running timer shows its remaining time in the closed island while nothing plays, and ends with a sound that can be switched off
 - Optional timer countdown in the macOS menu bar
 - Media controls for whatever macOS reports as now playing, in any browser or player, without browser settings
 - System volume by slider or by scrolling over the island; the display for volume and brightness is left to macOS
 - On a Mac with a camera housing the closed island only continues it to the left and right, for example with a waveform and play/pause, and never reaches below it. Sides and mode are chosen in the settings
 - Optional weather for the approximate location
-- Opt-in clipboard history for text, images, and files with sensitive-content filtering and a 25-item limit
+- Opt-in clipboard history for text, images, and files with sensitive-content filtering and a 25-item limit, opened directly with ⌃⌥V
+- The preview after a capture can be dragged into another app or copied
 - File shelf with Quick Look, sharing, copy/path actions, Finder reveal, and safe ZIP export
 - The open island takes on the slowly moving colours of the current cover; cover, title and bars glide between the closed and open state
 - Overview with player, date, weather and the next two events; height of the calendar follows its content
+- While a window fills the screen, for example a video, the closed island stays black and empty and shows no notices. The shortcut and a file dragged to the top edge still open it
+- Optionally the closed island gets narrower where the menus of the active app would run below it. This needs the Accessibility permission; only the positions of the menus are read
 - Play/pause and next can be clicked on the closed island without opening it
 - Menu bar icons that would sit under the island move to its left (can be switched off)
 - Read-only macOS calendar integration with week and month views, calendar filters, meeting links, and brief reminders 5 / 10 / 15 / 30 minutes before events

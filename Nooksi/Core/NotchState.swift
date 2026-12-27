@@ -30,10 +30,14 @@ enum NotchEvent: Sendable {
     case dropConfirmationElapsed
     case interactionChanged(Bool)
     case auxiliarySurfaceChanged(Bool)
+    /// A window fills the screen: notices would cover a film.
+    case fullScreenChanged(Bool)
     case pinToggled
     case activity(ActivityDescriptor)
     case autoClose
     case selectModule(NotchModule)
+    /// Shows the last capture without making its page the one to return to.
+    case capturePresented
 }
 
 /// The single source of truth for what the island shows. While idle,
@@ -42,6 +46,7 @@ struct NotchStateReducer: Sendable {
     private(set) var state: NotchState = .idle
     private(set) var isHovering = false
     private(set) var isDragging = false
+    private(set) var isFullScreen = false
     private(set) var isInteracting = false
     private(set) var isAuxiliarySurfacePresented = false
     private(set) var isPinned = false
@@ -90,6 +95,10 @@ struct NotchStateReducer: Sendable {
             selectedModule = module
             state = .expanded(module)
 
+        case .capturePresented:
+            guard !isDragging else { break }
+            state = .expanded(.screenshots)
+
         case .dismiss:
             guard !isDragging else { break }
             isPinned = false
@@ -130,7 +139,7 @@ struct NotchStateReducer: Sendable {
             isDragging = false
             isPinned = false
             stateBeforeDrag = nil
-            state = .glance(.shelf(count: count))
+            state = isFullScreen ? .idle : .glance(.shelf(count: count))
 
         case .dropConfirmationElapsed:
             if case .glance(let activity) = state, activity.kind == .shelf { state = .idle }
@@ -143,13 +152,17 @@ struct NotchStateReducer: Sendable {
             isAuxiliarySurfacePresented = presented
             closeIfReleased()
 
+        case .fullScreenChanged(let active):
+            isFullScreen = active
+            if active, case .glance = state { state = .idle }
+
         case .pinToggled:
             if case .expanded = state { isPinned.toggle() }
 
         case .activity(let activity):
             // Media metadata has its own quiet presentation in the idle island
             // and never changes the state.
-            if activity.kind == .media { break }
+            if activity.kind == .media || isFullScreen { break }
             // Never pull the surface away from under the pointer.
             guard canCloseAutomatically else { break }
             if case .expanded = state { break }

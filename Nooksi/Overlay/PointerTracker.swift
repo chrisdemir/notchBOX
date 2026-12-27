@@ -6,6 +6,8 @@ import AppKit
 @MainActor
 final class PointerTracker {
     var region: (() -> PointerRegion?)?
+    /// False during a full-screen film; then only a dragged file opens the island.
+    var acceptsPointer: () -> Bool = { true }
     var insideChanged: ((Bool) -> Void)?
     var controlsChanged: ((Bool) -> Void)?
     var fileDragChanged: ((Bool) -> Void)?
@@ -93,7 +95,7 @@ final class PointerTracker {
                 fileDragChanged?(near)
             }
         }
-        let inside = region.contains(location, wasInside: isInside)
+        let inside = acceptsPointer() && region.contains(location, wasInside: isInside)
         // Everything outside the island belongs to the apps below it.
         let ignores = !(inside || isDragNear || isPressing)
         if panel?.ignoresMouseEvents != ignores { panel?.ignoresMouseEvents = ignores }

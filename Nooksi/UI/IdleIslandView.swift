@@ -19,7 +19,7 @@ struct IdleIslandView: View {
     static let edgePadding: CGFloat = 9
     private var height: CGFloat { model.geometry.size.height }
     static let detailWidth: CGFloat = 220
-    private var showsDetails: Bool { model.geometry.size.width >= Self.detailWidth }
+    private var showsDetails: Bool { model.showsIdleDetails }
 
     static func content(model: AppModel, now: Date) -> AmbientNotchContent? {
         AmbientNotchResolver.resolve(
@@ -27,6 +27,7 @@ struct IdleIslandView: View {
             hasPhysicalNotch: model.currentDisplayHasPhysicalNotch,
             media: model.media,
             mediaPausedSince: model.mediaPausedSince,
+            timer: model.currentTimer,
             events: model.calendar.events,
             enabledModules: model.navigationModules,
             now: now
@@ -39,6 +40,7 @@ struct IdleIslandView: View {
                 switch Self.content(model: model, now: context.date) {
                 case .media(let media): mediaRow(media).transition(.opacity)
                 case .agenda(let event): agendaRow(event, now: context.date).transition(.opacity)
+                case .timer(let timer): timerRow(timer).transition(.opacity)
                 case .clock: clockRow(context.date).transition(.opacity)
                 case .shortcuts(let modules): shortcutsRow(modules)
                 case nil: Color.clear.allowsHitTesting(false)
@@ -50,6 +52,7 @@ struct IdleIslandView: View {
         .font(NooksiTypography.font(size: 12, weight: .medium))
         .animation(reduceMotion ? nil : NooksiMotion.content, value: model.isPointerInside)
         .animation(reduceMotion ? nil : NooksiMotion.content, value: model.media.playbackIdentifier)
+        .animation(reduceMotion ? nil : NooksiMotion.content, value: model.currentTimer?.id)
         .accessibilityElement(children: .contain)
     }
 
@@ -85,6 +88,19 @@ struct IdleIslandView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func timerRow(_ activity: ActivityDescriptor) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: activity.status == .paused ? "pause.fill" : "timer")
+                .foregroundStyle(PremiumDesignTokens.secondary)
+            if showsDetails {
+                Text(activity.status == .paused ? "Pausiert" : "Timer").lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            TimerRemainingText(activity: activity)
         }
         .allowsHitTesting(false)
     }
@@ -197,6 +213,14 @@ struct HousingSidesView: View {
             }
         case .weather:
             if let current = weather.current { WeatherLabel(weather: current).allowsHitTesting(false) }
+        case .timer:
+            if let timer = model.currentTimer {
+                HStack(spacing: 4) {
+                    Image(systemName: timer.status == .paused ? "pause.fill" : "timer").font(.system(size: 11, weight: .semibold))
+                    TimerRemainingText(activity: timer)
+                }
+                .allowsHitTesting(false)
+            }
         }
     }
 
@@ -205,6 +229,20 @@ struct HousingSidesView: View {
         if event.start <= now { return String(localized: "Jetzt") }
         let minutes = Int(ceil(event.start.timeIntervalSince(now) / 60))
         return minutes < 60 ? "\(minutes) min" : event.start.formatted(date: .omitted, time: .shortened)
+    }
+}
+
+/// Counts down every second, and not at all while the timer is paused.
+struct TimerRemainingText: View {
+    let activity: ActivityDescriptor
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: activity.status == .paused ? 3_600 : 1)) { context in
+            Text(MediaTimeFormatter.string(activity.timer?.remaining(at: context.date) ?? 0))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }
 

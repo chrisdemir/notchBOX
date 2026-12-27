@@ -29,6 +29,8 @@
 ### MacBook mit physischer Notch
 
 - Idle ist genau so hoch wie die Hardware-Aussparung; links und rechts schließen die gewählten Elemente nahtlos an, ohne Inhalt bleibt nichts sichtbar.
+- App-Menüs lassen sich nicht verschieben. `AppMenuObserver` liest ihre Position über die Bedienungshilfen (abschaltbar, ab Werk aus), die Insel gibt links Platz frei.
+- Vollbild erkennt `FullScreenObserver` an Lage und Größe der sichtbaren Fenster. Neben einer echten Aussparung beginnen Vollbildfenster meist darunter; dort entscheidet die fehlende Menüleiste.
 - Symbole der Menüleiste direkt neben der Aussparung und lange App-Menüs mit den Seitenteilen prüfen.
 - Hover, Klick, Shortcut und schneller Richtungswechsel ohne 90°-Schulter oder Form-Sprung.
 - Medien: Play/Pause mit einem Klick, Zurück/Weiter, Cover/Titel.

@@ -227,4 +227,59 @@ struct NotchGeometryTests {
         #expect(settings.opacity == 0.72)
         #expect(settings.springIntensity == 0.22)
     }
+
+    @Test @MainActor func makingRoomForMenusIsOffUntilChosenAndIsKept() {
+        let defaults = UserDefaults.temporary()
+        let settings = AppSettingsStore(defaults: defaults)
+        #expect(!settings.islandAvoidsMenus)
+        settings.islandAvoidsMenus = true
+        #expect(AppSettingsStore(defaults: defaults).islandAvoidsMenus)
+    }
+
+    @Test func islandMakesRoomForMenus() {
+        // Short menus change nothing; Chrome's reach almost to the middle.
+        #expect(NotchGeometry.menuInset(menusEnd: 0, notchWidth: 320, screenWidth: 1_440) == 0)
+        #expect(NotchGeometry.menuInset(menusEnd: 540, notchWidth: 320, screenWidth: 1_440) == 0)
+        let inset = NotchGeometry.menuInset(menusEnd: 690, notchWidth: 320, screenWidth: 1_440)
+        #expect(inset == 134)
+        for hovering in [false, true] {
+            let geometry = NotchGeometry.resolve(
+                state: .idle, isHovering: hovering, hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), settings: .init(), menuInset: inset
+            )
+            #expect(720 + geometry.centerOffset - geometry.size.width / 2 == 694)
+            #expect(720 + geometry.centerOffset + geometry.size.width / 2 == (hovering ? 889 : 880))
+        }
+        // Even endless menus leave the cover and the bars.
+        #expect(320 - NotchGeometry.menuInset(menusEnd: 1_300, notchWidth: 320, screenWidth: 1_440) == NotchGeometry.minimumIdleWidth)
+        // Opened, the island is in the middle again.
+        let open = NotchGeometry.resolve(
+            state: .expanded(.media), hasPhysicalNotch: false, notchSize: .init(width: 320, height: 30), settings: .init(), menuInset: inset
+        )
+        #expect(open.centerOffset == 0)
+    }
+
+    @Test func menusAreMeasuredOnTheirOwnDisplay() {
+        let screens = [CGRect(x: 0, y: 0, width: 1_440, height: 900), CGRect(x: 1_440, y: 0, width: 1_920, height: 1_080)]
+        #expect(AppMenuObserver.end(of: [.init(x: 600, y: 0, width: 68, height: 30), .init(x: 668, y: 0, width: 22, height: 30)], screens: screens) == 690)
+        #expect(AppMenuObserver.end(of: [.init(x: 1_840, y: 0, width: 60, height: 24)], screens: screens) == 460)
+        #expect(AppMenuObserver.end(of: [], screens: screens) == nil)
+        #expect(AppMenuObserver.end(of: [.zero], screens: screens) == nil)
+    }
+
+    @Test @MainActor func aTimerTakesTheRightSideWhileNothingPlays() throws {
+        let model = AppModel(defaults: .temporary())
+        model.updateDisplay(hasPhysicalNotch: true, notchSize: housing, screenSize: .init(width: 1_512, height: 982), scale: 2)
+        let id = try #require(model.startTimer(minutes: 5))
+        #expect(model.currentTimer?.id == id)
+        #expect(model.notchAccessories == .init(leading: .none, trailing: .timer))
+        var song = MediaSnapshot(title: "Titel", artist: "", source: "Safari", duration: 100, elapsed: 1, isPlaying: true,
+                                 artworkData: nil, artworkIdentifier: "x", capabilities: [.playPause])
+        model.receiveMediaSnapshot(song)
+        #expect(model.notchAccessories == .init(leading: .waveform, trailing: .playPause))
+        song.isPlaying = false
+        model.receiveMediaSnapshot(song)
+        #expect(model.notchAccessories == .init(leading: .waveform, trailing: .timer))
+        model.cancelTimer(id)
+        #expect(model.currentTimer == nil && model.notchAccessories.trailing == .playPause)
+    }
 }

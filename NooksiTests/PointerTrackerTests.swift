@@ -46,6 +46,21 @@ struct PointerTrackerTests {
         var isOpen: Bool { if case .expanded = model.state { true } else { false } }
     }
 
+    /// During a film, resting at the top edge must not open it.
+    @Test @MainActor func islandIgnoresThePointerDuringAFilm() {
+        let rig = Rig(dwell: 5)
+        var hidden = true
+        rig.tracker.acceptsPointer = { !hidden }
+        rig.move(720, 890)
+        #expect(!rig.tracker.isInside && rig.panel.ignoresMouseEvents)
+        hidden = false
+        rig.tracker.synchronize()
+        #expect(rig.tracker.isInside)
+        hidden = true
+        rig.tracker.synchronize()
+        #expect(!rig.tracker.isInside && rig.panel.ignoresMouseEvents)
+    }
+
     @Test @MainActor func clicksBesideTheIslandReachTheAppsBelow() {
         let rig = Rig(dwell: 5)
         rig.move(720, 890); #expect(!rig.panel.ignoresMouseEvents)
@@ -95,5 +110,40 @@ struct PointerTrackerTests {
         }
         try await Task.sleep(for: .milliseconds(1_400))
         #expect(rig.model.state == .idle)
+    }
+}
+
+struct FullScreenTests {
+    private let screen = CGRect(x: 0, y: 0, width: 1_440, height: 900)
+    private let menuBar = ScreenWindow(layer: 24, bounds: .init(x: 0, y: 0, width: 1_440, height: 30))
+    private func window(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, layer: Int = 0, isFrontmostApp: Bool = false) -> ScreenWindow {
+        .init(layer: layer, bounds: .init(x: x, y: y, width: width, height: height), isFrontmostApp: isFrontmostApp)
+    }
+    private func isFullScreen(_ windows: [ScreenWindow], housing: CGFloat = 0) -> Bool {
+        ScreenWindow.isFullScreen(windows, screen: screen, housingHeight: housing)
+    }
+
+    @Test func videoFillingTheScreenCounts() {
+        #expect(isFullScreen([window(0, 0, 1_440, 115), window(0, 0, 1_440, 900)]))
+        // The menu bar slides in when the pointer touches the top edge.
+        #expect(isFullScreen([menuBar, window(0, 0, 1_440, 900)]))
+        // Players that place their own window above everything.
+        #expect(isFullScreen([menuBar, window(0, 0, 1_440, 900, layer: 25, isFrontmostApp: true)]))
+    }
+
+    @Test func ordinaryWindowsDoNotCount() {
+        #expect(!isFullScreen([]))
+        #expect(!isFullScreen([menuBar, window(0, 30, 1_440, 870)]))
+        #expect(!isFullScreen([menuBar, window(0, 30, 1_440, 870)], housing: 32))
+        #expect(!isFullScreen([window(0, 0, 720, 900)]))
+        // Transparent helpers of apps in the background.
+        #expect(!isFullScreen([menuBar, window(0, 0, 1_440, 900, layer: 25)]))
+        // A film on the other display.
+        #expect(!isFullScreen([menuBar, window(1_440, 0, 1_920, 1_080)]))
+    }
+
+    @Test func windowBelowTheHousingCountsWithoutMenuBar() {
+        #expect(isFullScreen([window(0, 32, 1_440, 868)], housing: 32))
+        #expect(!isFullScreen([window(0, 32, 1_440, 868)]))
     }
 }

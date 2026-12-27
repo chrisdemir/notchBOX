@@ -362,6 +362,11 @@ struct IslandPreview: View {
                 Text(verbatim: "18°")
             }
             .font(NooksiTypography.font(size: 12, weight: .semibold))
+        case .timer:
+            HStack(spacing: 4) {
+                Image(systemName: "timer").font(.system(size: 11, weight: .semibold))
+                Text(verbatim: "12:00").font(NooksiTypography.font(size: 12, weight: .semibold).monospacedDigit())
+            }
         }
     }
 

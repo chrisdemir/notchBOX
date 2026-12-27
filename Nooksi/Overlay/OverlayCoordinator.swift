@@ -10,6 +10,8 @@ final class OverlayCoordinator {
     private let model: AppModel
     private let tracker: PointerTracker
     private let spacer = MenuBarSpacer()
+    private let fullScreen = FullScreenObserver()
+    private let menus = AppMenuObserver()
     private var cancellables: Set<AnyCancellable> = []
     private var keyMonitor: Any?
     private var profile: DisplayProfile?
@@ -23,6 +25,7 @@ final class OverlayCoordinator {
         panel.contentView = host
 
         tracker.region = { [weak self] in self?.pointerRegion }
+        tracker.acceptsPointer = { [weak self] in self?.acceptsPointer ?? true }
         tracker.insideChanged = { [weak model] inside in model?.send(.hoverChanged(inside)) }
         tracker.controlsChanged = { [weak model] on in model?.setPointerOnControls(on) }
         tracker.fileDragChanged = { [weak model] near in model?.send(.dragChanged(near)) }
@@ -44,6 +47,9 @@ final class OverlayCoordinator {
         }.store(in: &cancellables)
         model.settings.objectWillChange.receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.place() }.store(in: &cancellables)
+        // A timer can widen the right side of a housing.
+        model.$currentTimer.map { $0 != nil }.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.spacer.update(after: 0.6) }.store(in: &cancellables)
         model.$isOverlayHiddenForCapture.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] hidden in
             if hidden { self?.panel.orderOut(nil) } else { self?.panel.orderFrontRegardless() }
         }.store(in: &cancellables)
@@ -70,6 +76,18 @@ final class OverlayCoordinator {
 
     func show() {
         place()
+        fullScreen.screen = { [weak self] in self?.profile?.screen }
+        fullScreen.changed = { [weak self] in
+            guard let self else { return }
+            self.model.setFullScreen(self.fullScreen.isFullScreen)
+            self.updateMenus()
+            self.tracker.synchronize()
+        }
+        fullScreen.start()
+        // Menus slide away during a film; the island must not move there.
+        menus.isEnabled = { [weak model] in model?.settings.islandAvoidsMenus == true && model?.currentDisplayHasPhysicalNotch == false }
+        menus.changed = { [weak self] in self?.updateMenus() }
+        menus.start()
         panel.orderFrontRegardless()
         tracker.start()
         tracker.synchronize()
@@ -80,6 +98,21 @@ final class OverlayCoordinator {
     func stop() {
         tracker.stop()
         spacer.stop()
+        fullScreen.stop()
+        menus.stop()
+    }
+
+    private func updateMenus() {
+        guard !model.isFullScreen else { return }
+        model.updateMenus(end: menus.menusEnd, isTrusted: menus.isTrusted)
+        tracker.synchronize()
+    }
+
+    /// Over a film the pointer does nothing: the island only opens on purpose,
+    /// by the shortcut or by dragging a file to it.
+    private var acceptsPointer: Bool {
+        if case .expanded = model.state { return true }
+        return !model.isFullScreen
     }
 
     /// The closed island including its growth under the pointer.
@@ -92,7 +125,8 @@ final class OverlayCoordinator {
             // are empty, so the menu bar does not move with every pause.
             let sides = model.settings.displaySettings.notchAccessories
             let halfWidth = model.currentNotchSize.width / 2 + NotchGeometry.housingShoulder + 2
-            return (profile.screen, (center - halfWidth - sides.leading.width)...(center + halfWidth + sides.trailing.width))
+            let trailing = model.currentTimer == nil ? sides.trailing.width : max(sides.trailing.width, NotchAccessory.timer.width)
+            return (profile.screen, (center - halfWidth - sides.leading.width)...(center + halfWidth + trailing))
         }
         let halfWidth = (model.currentNotchSize.width + NotchGeometry.hoverGrowth.width) / 2 + 2
         return (profile.screen, (center - halfWidth)...(center + halfWidth))
@@ -140,6 +174,9 @@ final class OverlayCoordinator {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         // Dragging the width slider must not move the menu bar at every step.
         spacer.update(after: 0.6)
+        fullScreen.update()
+        menus.update()
+        updateMenus()
         tracker.synchronize()
     }
 

@@ -56,6 +56,7 @@ struct NotchRootView: View {
         .offset(x: geometry.centerOffset)
         .animation(animation, value: geometry)
         .animation(animation, value: model.state)
+        .animation(reduceMotion ? nil : NooksiMotion.content, value: model.isFullScreen)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(PremiumDesignTokens.text)
         .font(NooksiTypography.content(size: 13))
@@ -88,7 +89,9 @@ struct NotchRootView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .idle:
-            if model.currentDisplayHasPhysicalNotch {
+            if model.isFullScreen {
+                Color.clear.allowsHitTesting(false)
+            } else if model.currentDisplayHasPhysicalNotch {
                 HousingSidesView(model: model, artwork: artwork).transition(contentTransition)
             } else {
                 IdleIslandView(model: model, artwork: artwork).transition(contentTransition)
@@ -186,10 +189,11 @@ struct ExpandedIslandView: View {
     }
 }
 
-/// A small labelled switch for the pages; everything rare is in the menu.
+/// A small labelled switch for the pages, with capture and timer one click
+/// away; everything rare is in the menu.
 struct IslandNavigationBar: View {
     @ObservedObject var model: AppModel
-    @ObservedObject private var activities: ActivityCenter
+    @ObservedObject private var settings: AppSettingsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var namespace
     @State private var showsActivities = false
@@ -198,10 +202,10 @@ struct IslandNavigationBar: View {
     init(model: AppModel, selected: NotchModule) {
         self.model = model
         self.selected = selected
-        _activities = ObservedObject(wrappedValue: model.activities)
+        _settings = ObservedObject(wrappedValue: model.settings)
     }
 
-    /// Screenshots are taken from the menu; their page only shows up while open.
+    /// Screenshots are taken with the camera button; their page only shows up while open.
     private var pages: [NotchModule] {
         model.navigationModules.filter { $0 != .screenshots || selected == .screenshots }
     }
@@ -213,7 +217,6 @@ struct IslandNavigationBar: View {
             }
             .animation(reduceMotion ? nil : NooksiMotion.container, value: selected)
             Spacer(minLength: model.currentDisplayHasPhysicalNotch ? model.currentNotchSize.width : 8)
-            if let timer = runningTimer { timerButton(timer) }
             if model.isPinned {
                 Button { model.send(.pinToggled) } label: {
                     Image(systemName: "pin.fill").font(.system(size: 12, weight: .semibold)).quietSymbol(isActive: true)
@@ -222,6 +225,8 @@ struct IslandNavigationBar: View {
                 .help("Nicht mehr anheften")
                 .accessibilityLabel("Nicht mehr anheften")
             }
+            if canCapture { captureButton }
+            if let timer = model.currentTimer { timerButton(timer) } else { timerMenu }
             moreMenu
         }
         .padding(.leading, -10)
@@ -232,7 +237,7 @@ struct IslandNavigationBar: View {
     }
 
     private func tab(_ page: NotchModule) -> some View {
-        Button { model.send(.selectModule(page)) } label: {
+        Button { model.send(page == .screenshots ? .capturePresented : .selectModule(page)) } label: {
             HStack(spacing: 5) {
                 // Beside a camera housing there is only room for symbols.
                 if model.currentDisplayHasPhysicalNotch { Image(systemName: page.symbol) }
@@ -263,60 +268,96 @@ struct IslandNavigationBar: View {
         .accessibilityAddTraits(page == selected ? .isSelected : [])
     }
 
-    private var runningTimer: ActivityDescriptor? {
-        activities.active.first { $0.kind == .timer && $0.status != .completed && $0.timer != nil }
+    private var canCapture: Bool { model.navigationModules.contains(.screenshots) }
+
+    /// One click captures; the other kinds are a right click away.
+    private var captureButton: some View {
+        let mode = settings.screenshots.defaultMode
+        return Button { model.captureScreenshot(mode) } label: {
+            Image(systemName: "camera.viewfinder").font(.system(size: 13, weight: .semibold)).quietSymbol()
+        }
+        .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
+        .contextMenu {
+            ForEach(ScreenshotCaptureMode.allCases) { mode in
+                Button(mode.title) { model.captureScreenshot(mode) }
+            }
+            Divider()
+            Button("Letzte Aufnahme zeigen") { model.send(.capturePresented) }
+        }
+        .help("Screenshot: \(mode.title) (\(settings.screenshots.shortcutTitle(for: mode))). Rechtsklick für mehr.")
+        .accessibilityLabel("Screenshot: \(mode.title)")
     }
 
     private func timerButton(_ activity: ActivityDescriptor) -> some View {
-        Button { showsActivities = true } label: {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Label(MediaTimeFormatter.string(activity.timer?.remaining(at: context.date) ?? 0), systemImage: activity.status == .paused ? "pause.fill" : "timer")
-                    .monospacedDigit()
+        let isPaused = activity.status == .paused
+        let symbol = isPaused ? "pause.fill" : "timer"
+        return Button { showsActivities = true } label: {
+            TimelineView(.periodic(from: .now, by: isPaused ? 60 : 1)) { context in
+                let remaining = MediaTimeFormatter.string(activity.timer?.remaining(at: context.date) ?? 0)
+                // Beside a camera housing there may only be room for the symbol.
+                ViewThatFits(in: .horizontal) {
+                    Label(remaining, systemImage: symbol).monospacedDigit().fixedSize()
+                    Image(systemName: symbol).accessibilityLabel(remaining)
+                }
             }
         }
         .buttonStyle(NooksiPillButtonStyle())
         .help(activity.title)
     }
 
-    private var moreMenu: some View {
+    private var timerMenu: some View {
         Menu {
-            if model.navigationModules.contains(.screenshots) {
-                Menu("Screenshot") {
-                    Button("Bereich") { model.captureScreenshot(.area) }
-                    Button("Fenster") { model.captureScreenshot(.window) }
-                    Button("Bildschirm") { model.captureScreenshot(.display) }
-                    Divider()
-                    Button("Letzte Aufnahme zeigen") { model.send(.selectModule(.screenshots)) }
-                }
-            }
-            if model.settings.pinEnabled {
-                Button(model.isPinned ? "Nicht mehr anheften" : "Offen halten") { model.send(.pinToggled) }
+            ForEach([5, 15, 25, 45], id: \.self) { minutes in
+                Button("\(minutes) Minuten") { model.startTimer(minutes: Double(minutes)) }
             }
             Divider()
-            Menu("Timer starten") {
-                ForEach([5, 15, 25, 45], id: \.self) { minutes in
-                    Button("\(minutes) Minuten") { model.startTimer(minutes: Double(minutes)) }
-                }
+            Button("Eigene Dauer …", action: showActivities)
+        } label: {
+            menuSymbol("timer")
+        }
+        .modifier(NavigationMenuStyle())
+        .help("Timer starten")
+        .accessibilityLabel("Timer starten")
+    }
+
+    /// Lets the menu finish closing before the popover takes over.
+    private func showActivities() { DispatchQueue.main.async { showsActivities = true } }
+
+    private var moreMenu: some View {
+        Menu {
+            if canCapture {
+                Button("Fenster aufnehmen") { model.captureScreenshot(.window) }
+                Button("Bildschirm aufnehmen") { model.captureScreenshot(.display) }
+                Button("Letzte Aufnahme zeigen") { model.send(.capturePresented) }
+                Divider()
             }
-            Button("Timer und Aktivitäten …") {
-                // Let the menu finish closing before the popover takes over.
-                DispatchQueue.main.async { showsActivities = true }
+            if settings.pinEnabled {
+                Button(model.isPinned ? "Nicht mehr anheften" : "Offen halten") { model.send(.pinToggled) }
             }
+            Button("Timer und Aktivitäten …", action: showActivities)
             Divider()
             Button("Einstellungen …") { model.openSettingsAction?() }
             Button("nooksi beenden") { NSApp.terminate(nil) }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
-                .quietSymbol()
-                .frame(width: 27, height: 27)
-                .contentShape(Rectangle())
+            menuSymbol("ellipsis")
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .modifier(NavigationMenuStyle())
         .help("Mehr")
         .accessibilityLabel("Mehr")
+    }
+
+    private func menuSymbol(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 13, weight: .semibold)).quietSymbol()
+    }
+}
+
+/// Menus in the navigation row look and react like its buttons.
+private struct NavigationMenuStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .menuStyle(.button)
+            .buttonStyle(NooksiIconButtonStyle(role: .tertiary))
+            .menuIndicator(.hidden)
+            .fixedSize()
     }
 }

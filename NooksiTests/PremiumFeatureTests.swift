@@ -67,6 +67,72 @@ struct ActivityCenterTests {
         #expect(center.history.first?.title == "Timer beendet")
     }
 
+    @Test func aFinishedTimerIsReportedOnceAndTheNextOneTakesOver() throws {
+        let center = ActivityCenter(defaults: try testDefaults("TimerSound"), deviceID: "test")
+        let start = Date(timeIntervalSince1970: 10_000)
+        var finished: [String] = []
+        center.onTimerFinished = { finished.append($0.id) }
+        let long = try #require(center.startTimer(duration: 300, now: start))
+        let short = try #require(center.startTimer(duration: 60, now: start))
+        #expect(ActivityCenter.currentTimer(in: center.active)?.id == short)
+        for second in [59.0, 60, 61, 70] { center.tick(now: start.addingTimeInterval(second)) }
+        #expect(finished == [short])
+        #expect(ActivityCenter.currentTimer(in: center.active)?.id == long)
+        center.toggleTimer(id: long, now: start.addingTimeInterval(80))
+        #expect(ActivityCenter.currentTimer(in: center.active)?.status == .paused)
+    }
+
+    @Test func theTimerSoundCanBeSwitchedOff() throws {
+        let model = AppModel(defaults: .temporary())
+        var sounds = 0
+        model.playTimerSound = { sounds += 1 }
+        _ = model.activities.startTimer(duration: 1, now: Date(timeIntervalSinceNow: -5))
+        model.activities.tick()
+        #expect(sounds == 1)
+        model.settings.playsTimerSound = false
+        _ = model.activities.startTimer(duration: 1, now: Date(timeIntervalSinceNow: -5))
+        model.activities.tick()
+        #expect(sounds == 1)
+    }
+
+    @Test func theClipboardShortcutOpensAndClosesTheHistory() {
+        let model = AppModel(defaults: .temporary())
+        model.send(.openExpanded(.shelf))
+        #expect(!model.showsClipboard)
+        model.toggleClipboard()
+        #expect(model.state == .expanded(.shelf) && model.showsClipboard)
+        model.toggleClipboard()
+        #expect(model.state == .idle)
+        model.settings.updateModule(.files) { $0.isEnabled = false }
+        model.toggleClipboard()
+        #expect(model.state == .idle)
+    }
+
+    @Test func aCaptureKeepsTheStartPage() {
+        let model = AppModel(defaults: .temporary())
+        model.settings.preferredModule = .agenda
+        model.presentCapture(URL(fileURLWithPath: "/etc/hosts"))
+        #expect(model.state == .expanded(.screenshots))
+        #expect(model.settings.preferredModule == .agenda)
+        #expect(model.shelf.items.count == 1)
+    }
+
+    @Test func settingsFromBeforeThisVersionGetTheNewDefaults() throws {
+        let defaults = UserDefaults.temporary()
+        let key = "settings.\(DeviceIdentity.current)"
+        AppSettingsStore(defaults: defaults).hoverDelay = 0.6
+        let stored = try #require(defaults.data(forKey: key))
+        var json = try #require(JSONSerialization.jsonObject(with: stored) as? [String: Any])
+        json["playsTimerSound"] = nil; json["clipboardShortcut"] = nil
+        defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: key)
+        let old = AppSettingsStore(defaults: defaults)
+        #expect(old.hoverDelay == 0.6 && old.playsTimerSound && old.clipboardShortcut == .controlOptionV)
+        old.playsTimerSound = false; old.clipboardShortcut = .off
+        let saved = AppSettingsStore(defaults: defaults)
+        #expect(!saved.playsTimerSound && saved.clipboardShortcut == .off)
+        #expect(saved.screenshots.shortcutTitle(for: .area) == "⌃⌥⌘1")
+    }
+
     @Test func activityHistoryKeepsOnlyTenRecentEligibleEvents() throws {
         let defaults = try testDefaults("ActivityHistory")
         let center = ActivityCenter(defaults: defaults, deviceID: "test")

@@ -28,11 +28,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastScreenshot: URL?
     @Published private(set) var screenshotError: String?
     @Published private(set) var isOverlayHiddenForCapture = false
+    /// What the closed island gives up on its left for the menus of the active app.
+    @Published private(set) var menuInset: CGFloat = 0
+    @Published private(set) var isAccessibilityTrusted = false
+    /// The closed island stays black and empty while a window fills the screen.
+    @Published private(set) var isFullScreen = false
     @Published private(set) var isFileDragActive = false
     @Published private(set) var isPinned = false
     /// Second page of the shelf.
     @Published var showsClipboard = false
     @Published private(set) var globalHotKeyStatus = GlobalHotKeyStatus.checking
+    @Published private(set) var hasClipboardHotKeyConflict = false
+    /// Shown in the navigation row and in the closed island.
+    @Published private(set) var currentTimer: ActivityDescriptor?
+
+    /// Replaced in tests, which stay silent.
+    var playTimerSound: () -> Void = { NSSound(named: "Glass")?.play() }
 
     var onOnboardingRequested: (() -> Void)?
     /// SwiftUI only opens the settings scene from within a view.
@@ -65,6 +76,7 @@ final class AppModel: ObservableObject {
     private var activityTickTask: Task<Void, Never>?
     private var mediaSession = MediaSessionPresentation()
     private var cancellables: Set<AnyCancellable> = []
+    private var timerObserver: AnyCancellable?
     private let logger = Logger(subsystem: "com.chrisdemir.Nooksi", category: "State")
 
     init(defaults: UserDefaults = .standard, calendar: CalendarService? = nil, clipboard: ClipboardStore? = nil) {
@@ -74,6 +86,14 @@ final class AppModel: ObservableObject {
         activities = ActivityCenter(defaults: defaults)
         self.calendar = calendar ?? CalendarService(defaults: defaults)
         weather = WeatherService(defaults: defaults)
+        activities.onTimerFinished = { [weak self] _ in
+            // Also during a film, where the island itself stays black.
+            if self?.settings.playsTimerSound == true { self?.playTimerSound() }
+        }
+        timerObserver = activities.$active.map(ActivityCenter.currentTimer).removeDuplicates().sink { [weak self] timer in
+            self?.currentTimer = timer
+            self?.updateNotchAccessories()
+        }
     }
 
     /// Size of the visible island. Drawing and hit testing share this value.
@@ -85,6 +105,7 @@ final class AppModel: ObservableObject {
             notchSize: currentNotchSize,
             settings: settings.displaySettings,
             accessories: notchAccessories,
+            menuInset: menuInset,
             shelfRows: shelfRows,
             agendaHeight: agendaHeight,
             screenSize: currentScreenSize
@@ -107,6 +128,22 @@ final class AppModel: ObservableObject {
         )
     }
 
+    /// Titles need room; the growth under the pointer does not count.
+    var showsIdleDetails: Bool { currentNotchSize.width - menuInset >= IdleIslandView.detailWidth }
+
+    func updateMenus(end: CGFloat, isTrusted: Bool) {
+        if isAccessibilityTrusted != isTrusted { isAccessibilityTrusted = isTrusted }
+        let inset = currentDisplayHasPhysicalNotch ? 0
+            : NotchGeometry.menuInset(menusEnd: end, notchWidth: currentNotchSize.width, screenWidth: currentScreenSize.width)
+        if menuInset != inset { menuInset = inset }
+    }
+
+    func setFullScreen(_ active: Bool) {
+        guard isFullScreen != active else { return }
+        isFullScreen = active
+        send(.fullScreenChanged(active))
+    }
+
     func updateDisplay(hasPhysicalNotch: Bool, notchSize: CGSize, screenSize: CGSize, scale: CGFloat) {
         if currentDisplayHasPhysicalNotch != hasPhysicalNotch { currentDisplayHasPhysicalNotch = hasPhysicalNotch }
         if currentNotchSize != notchSize { currentNotchSize = notchSize }
@@ -123,10 +160,11 @@ final class AppModel: ObservableObject {
                 && AmbientNotchResolver.isRecent(media, pausedSince: mediaPausedSince, now: now)
             let hasEvent = isModuleEnabled(.agenda) && AmbientNotchResolver.nextEvent(calendar.events, now: now) != nil
             func resolve(_ accessory: NotchAccessory) -> NotchAccessory {
-                accessory.isAvailable(hasMedia: hasMedia, hasEvent: hasEvent, hasWeather: weather.current != nil) ? accessory : .none
+                accessory.isAvailable(hasMedia: hasMedia, hasEvent: hasEvent, hasWeather: weather.current != nil, hasTimer: currentTimer != nil) ? accessory : .none
             }
             let chosen = settings.displaySettings.notchAccessories
             result = .init(leading: resolve(chosen.leading), trailing: resolve(chosen.trailing))
+            if currentTimer != nil, !(hasMedia && media.isPlaying), result.leading != .timer { result.trailing = .timer }
         }
         if notchAccessories != result { notchAccessories = result }
     }
@@ -271,6 +309,21 @@ final class AppModel: ObservableObject {
         globalHotKeyStatus = status == noErr ? .active : .conflict
     }
 
+    func updateClipboardHotKeyStatus(_ status: OSStatus) {
+        hasClipboardHotKeyConflict = status != noErr
+    }
+
+    /// The shortcut opens the clipboard history and closes it again.
+    func toggleClipboard() {
+        guard settings.module(.files).isEnabled, !isFileDragActive else { return }
+        if state == .expanded(.shelf), showsClipboard {
+            send(.dismiss)
+        } else {
+            showsClipboard = true
+            send(.openExpanded(.shelf))
+        }
+    }
+
     func stop() {
         calendar.stop()
         weather.stop()
@@ -362,7 +415,7 @@ final class AppModel: ObservableObject {
         guard state == .idle else { return 0 }
         if currentDisplayHasPhysicalNotch { return Self.controlsWidth(of: notchAccessories.trailing) }
         guard case .media = IdleIslandView.content(model: self, now: Date()) else { return 0 }
-        let count: CGFloat = currentNotchSize.width >= IdleIslandView.detailWidth ? 2 : 1
+        let count: CGFloat = showsIdleDetails ? 2 : 1
         return CGFloat(settings.displaySettings.shoulderWidth) + NotchGeometry.idleControlInset
             + count * NotchGeometry.idleControlWidth
     }
@@ -496,7 +549,8 @@ final class AppModel: ObservableObject {
     }
 
     func captureScreenshot(_ mode: ScreenshotCaptureMode) {
-        guard settings.module(.screenshots).isEnabled else { return }
+        // A second click must not start a second selection.
+        guard settings.module(.screenshots).isEnabled, !isOverlayHiddenForCapture else { return }
         screenshotError = nil
         isOverlayHiddenForCapture = true
         Task { [weak self] in
@@ -506,16 +560,8 @@ final class AppModel: ObservableObject {
                 let url = try await self.screenshotCaptureService.capture(mode: mode, settings: self.settings.screenshots)
                 self.isOverlayHiddenForCapture = false
                 guard let url else { return }
-                self.lastScreenshot = url
                 try? await Task.sleep(for: .milliseconds(80))
-                if self.settings.screenshots.addToShelf {
-                    let expiry = Date().addingTimeInterval(self.settings.screenshots.cleanupInterval)
-                    _ = self.shelf.add(urls: [url], policy: self.settings.shelfRetention, expiresAt: expiry)
-                }
-                let activity = ActivityDescriptor.screenshot()
-                self.activities.upsert(activity)
-                self.ensureActivityTicker()
-                self.send(.openExpanded(.screenshots))
+                self.presentCapture(url)
             } catch {
                 self.isOverlayHiddenForCapture = false
                 self.screenshotError = error.localizedDescription
@@ -524,6 +570,17 @@ final class AppModel: ObservableObject {
                 self.send(.activity(activity))
             }
         }
+    }
+
+    func presentCapture(_ url: URL) {
+        lastScreenshot = url
+        if settings.screenshots.addToShelf {
+            let expiry = Date().addingTimeInterval(settings.screenshots.cleanupInterval)
+            _ = shelf.add(urls: [url], policy: settings.shelfRetention, expiresAt: expiry)
+        }
+        activities.upsert(.screenshot())
+        ensureActivityTicker()
+        send(.capturePresented)
     }
 
     @discardableResult
@@ -557,7 +614,7 @@ final class AppModel: ObservableObject {
         case .pauseResumeTimer: toggleTimer(activity.id)
         case .restartTimer: restartTimer(activity.id)
         case .cancelTimer: cancelTimer(activity.id)
-        case .openScreenshot: send(.openExpanded(.screenshots))
+        case .openScreenshot: send(.capturePresented)
         case .openShelf: send(.openExpanded(.shelf))
         case .dismiss: activities.remove(id: activity.id, addToHistory: activity.isHistoryEligible)
         }
@@ -571,7 +628,7 @@ final class AppModel: ObservableObject {
             _ = activities.startTimer(duration: duration)
             ensureActivityTicker()
         case .screenshot:
-            send(.openExpanded(.screenshots))
+            send(.capturePresented)
         case .shelf:
             send(.openExpanded(.shelf))
         case .media:
@@ -645,6 +702,17 @@ final class AppModel: ObservableObject {
 
     func clearLastScreenshot(_ url: URL) {
         if lastScreenshot?.standardizedFileURL == url.standardizedFileURL { lastScreenshot = nil }
+    }
+
+    /// macOS shows its own explanation once and lists nooksi in its settings.
+    func requestAccessibility() {
+        guard !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return }
+        openAccessibilitySettings()
+    }
+
+    func openAccessibilitySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     func openScreenRecordingSettings() {
@@ -796,6 +864,8 @@ final class AppModel: ObservableObject {
             guard activity.kind != .error else { return }
             delay = activity.expiresAt.map { max(0.1, $0.timeIntervalSinceNow) }
                 ?? settings.autoCloseDelay
+        case .expanded(.screenshots):
+            delay = settings.screenshots.previewDuration
         case .expanded:
             delay = settings.autoCloseDelay
         case .idle: return

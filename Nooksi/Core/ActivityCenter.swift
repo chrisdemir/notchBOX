@@ -253,6 +253,7 @@ final class ActivityCenter: ObservableObject {
     @Published private(set) var isManualSelection = false
 
     var onPresentationRequested: ((ActivityDescriptor) -> Void)?
+    var onTimerFinished: ((ActivityDescriptor) -> Void)?
 
     private let defaults: UserDefaults
     private let historyKey: String
@@ -277,6 +278,13 @@ final class ActivityCenter: ObservableObject {
     var selectedActivity: ActivityDescriptor? {
         guard let selectedID else { return active.first }
         return active.first(where: { $0.id == selectedID }) ?? active.first
+    }
+
+    /// The running timer that ends first, otherwise a paused one.
+    static func currentTimer(in activities: [ActivityDescriptor]) -> ActivityDescriptor? {
+        let timers = activities.filter { $0.kind == .timer && $0.timer != nil }
+        return timers.filter(\.isTimerRunning).min { $0.timer!.deadline! < $1.timer!.deadline! }
+            ?? timers.first { $0.status == .paused }
     }
 
     var hasRunningTimers: Bool { active.contains { $0.kind == .timer && ($0.status == .active || $0.status == .paused) } }
@@ -409,6 +417,7 @@ final class ActivityCenter: ObservableObject {
                 selectedID = id
                 isManualSelection = false
                 onPresentationRequested?(completed)
+                onTimerFinished?(completed)
                 timersChanged = true
             }
         }
