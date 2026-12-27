@@ -263,6 +263,10 @@ private final class MenuBarController: NSObject, NSMenuDelegate {
         let settingsItem = addItem(title: String(localized: "settings"), symbol: "gear", action: #selector(openSettings))
         settingsItem.keyEquivalent = ","
         settingsItem.keyEquivalentModifierMask = [.command]
+        if model.updateController.configurationState == .ready {
+            let title = model.updateController.pendingVersion.map { String(format: String(localized: "Update auf %@ installieren …"), $0) }
+            addItem(title: title ?? String(localized: "Nach Updates suchen …"), symbol: "arrow.down.circle", action: #selector(checkForUpdates))
+        }
         menu.addItem(.separator())
         let quitItem = addItem(title: String(localized: "quit"), action: #selector(quit))
         quitItem.keyEquivalent = "q"
@@ -289,6 +293,10 @@ private final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openSettings() {
         model.openSettingsAction?()
+    }
+
+    @objc private func checkForUpdates() {
+        model.updateController.checkForUpdates()
     }
 
     @objc private func startTimer(_ sender: NSMenuItem) {

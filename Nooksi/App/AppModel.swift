@@ -268,6 +268,14 @@ final class AppModel: ObservableObject {
             }
         }
         if settings.autoCollectScreenshots { screenshotMonitor.start() }
+        updateController.onUpdateFound = { [weak self] version in
+            guard let self else { return }
+            let activity = ActivityDescriptor.update(version: version)
+            self.activities.upsert(activity)
+            self.send(.activity(activity))
+            self.ensureActivityTicker()
+        }
+        updateController.start()
         mediaHub.onSnapshot = { [weak self] snapshot in
             guard let self else { return }
             self.receiveMediaSnapshot(snapshot)

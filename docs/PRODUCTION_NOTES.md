@@ -12,7 +12,7 @@
 - `NotchShape` ist die gemeinsame animierbare Bézier-Form für Idle, Glance und Expanded.
 - `AppSettingsStore` speichert ein versioniertes typisiertes Payload pro Mac und Geometrie zusätzlich pro Display. Alte Payloads werden mit sicheren Standardwerten ergänzt.
 - `ScreenshotCaptureService`, `SystemActivityMonitor`, `MediaProviderHub` und `ShelfStore` bleiben von der SwiftUI-Oberfläche getrennt.
-- `UpdateController` startet Sparkle nur, wenn Release-Buildsettings eine HTTPS-Feed-URL und einen EdDSA-Public-Key enthalten.
+- `UpdateController` startet Sparkle nur, wenn der Build eine HTTPS-Feed-URL und einen EdDSA-Public-Key enthält; beides setzt `scripts/package-release.sh`. Der Feed ist `appcast.xml` im neuesten GitHub-Release. Im Hintergrund gefundene Updates melden Insel und Menü, weil ein Fenster hinter anderen Apps ohne Dock-Symbol untergeht.
 
 ## API-Grenzen
 

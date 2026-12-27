@@ -55,7 +55,7 @@ The Swift package mirrors the Xcode target and allows core compilation/tests wit
 
 ## Install from a GitHub release
 
-Download `Nooksi-1.1.0-macOS.zip` from the Releases page, unpack it, and move **nooksi.app** to your Applications folder. The release is a Universal app for Apple Silicon and Intel Macs.
+Download `Nooksi-1.2.0-macOS.zip` from the Releases page, unpack it, and move **nooksi.app** to your Applications folder. The release is a Universal app for Apple Silicon and Intel Macs.
 
 The current personal build is ad-hoc signed and not notarized. macOS blocks the first launch: open the app once, dismiss the message, then choose **Open Anyway** under **System Settings › Privacy & Security**. If macOS still blocks the app, run this once for the copy you downloaded from this repository:
 
@@ -66,24 +66,42 @@ open "/Applications/nooksi.app"
 
 Screen Recording and Automation permissions are local to each Mac. Grant them again on the work Mac when nooksi first requests them.
 
-Maintainers can create a signed and notarized release archive after configuring a Developer ID identity, an Apple notarytool keychain profile, and Sparkle's EdDSA feed values:
+## Updates
+
+Release builds look for updates once a day with [Sparkle](https://sparkle-project.org) and announce them in the island and in the menu of the menu bar icon. One click installs the new version. Under **Settings › About nooksi** updates can also be installed without asking, or the search can be switched off. Version 1.1.0 and older have no updater; the first version with it has to be installed by hand once.
+
+Only a published GitHub release reaches users, never a branch, a commit or a pre-release. Builds made with `scripts/install.sh` never update themselves.
+
+### Publish a release
+
+Once per maintainer, create the key that signs updates. Its private half stays in the login keychain; back it up, because installed copies accept no other key. Commit the public half in `scripts/sparkle-public-key.txt`.
+
+```sh
+./scripts/setup-updates.sh
+```
+
+For each release:
+
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Nooksi/Info.plist`. Sparkle compares `CFBundleVersion`.
+2. Optionally write the release notes shown in the update window to `docs/releases/<version>.md`.
+3. Run `./scripts/package-release.sh`.
+4. Create the GitHub release `v<version>` as the latest release and attach both files from `dist`: the archive and `appcast.xml`. A latest release without `appcast.xml` breaks the update check until it is added.
+
+Without further settings the app is signed ad hoc, and macOS may ask for its permissions again after each update. With an Apple Developer ID the script notarizes the app, which avoids that and the blocked first launch:
 
 ```sh
 export NOOKSI_SIGNING_IDENTITY="Developer ID Application: …"
 export NOOKSI_TEAM_ID="TEAMID"
 export NOOKSI_NOTARY_PROFILE="nooksi-notary"
-export SPARKLE_FEED_URL="https://example.com/appcast.xml"
-export SPARKLE_PUBLIC_ED_KEY="…"
-./scripts/package-release.sh
 ```
-
-Generate the signed Sparkle appcast afterward with `SPARKLE_BIN_PATH=/path/to/Sparkle/bin ./scripts/generate-appcast.sh`.
 
 ## Privacy and compatibility
 
 Agenda requests Calendar access only when opened or explicitly connected during onboarding. macOS calls this permission “Full Access”; nooksi only reads events and never creates or edits them. Accounts must be configured in macOS. Event titles and meeting links stay in memory and never enter the activity history, timer storage, or logs. Reminder deduplication stores only a SHA-256 event fingerprint and its start time, with entries expiring after a day. Meeting links are opened only when clicked; supported HTTPS destinations are Google Meet, Zoom, Microsoft Teams and Webex. “Open Calendar” opens Calendar.app without Apple Events.
 
 Weather is requested from Open-Meteo every 30 minutes. Only the location rounded to one decimal place (about 10 km) is transmitted. It can be switched off, and without location permission it stays hidden.
+
+Release builds ask GitHub for new versions once a day. This can be switched off, too.
 
 All other personal state stays local. Clipboard history is disabled until the user opts in; concealed, transient, auto-generated, and known password-manager pasteboard types are ignored. Apple's Passwords app copies plain text without any such type, so everything copied while a known password manager is in front is ignored too, as are passwords in the form Apple suggests. File shelf entries reference their original URLs and never move or delete source files. Global media support uses a small helper (`MediaBridge/`) that runs inside the system `perl`, because macOS no longer lets ordinary apps read the private MediaRemote framework. macOS updates can break it; nooksi then falls back to AppleScript for browsers, Apple Music and Spotify. It fails closed without crashing. Screenshots use the system `screencapture` utility together with the public Screen Recording permission APIs.
 

@@ -41,7 +41,7 @@ Acceptance: opening the Notch never waits for a tab scan; cached commands react 
 ## 4. Distribution
 
 - Developer ID signing, hardened runtime, notarization, and release archives are scripted; publishing requires the maintainer's signing/notary credentials
-- Sparkle 2.9.6 with HTTPS feed and EdDSA validation is integrated; production feed/key values are injected only at release time
+- Sparkle 2.9.6 with HTTPS feed and EdDSA validation is integrated; feed and key are injected only at release time; the feed is a file in the newest GitHub release
 - Privacy policy and permission explanations
 - Crash reporting and opt-in diagnostics without media titles, URLs, or file names
 

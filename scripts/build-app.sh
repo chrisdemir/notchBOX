@@ -1,6 +1,8 @@
 #!/bin/zsh
 # Builds nooksi.app from the Swift package: build-app.sh <output directory> [release|debug]
-# Works with the Command Line Tools alone; Xcode is only needed for public releases.
+# Works with the Command Line Tools alone.
+# SPARKLE_FEED_URL and SPARKLE_PUBLIC_ED_KEY switch on the updater, NOOKSI_ARCHS="arm64 x86_64"
+# makes a Universal app; package-release.sh sets all three.
 set -euo pipefail
 
 script_directory="${0:A:h}"
@@ -29,9 +31,12 @@ if [[ -z "${identity}" ]]; then
 fi
 [[ -n "${identity}" ]] || identity="-"
 
-swift build --package-path "${project_directory}" --scratch-path "${scratch}" -c "${configuration}" --product Nooksi \
+arch_options=()
+for arch in ${=NOOKSI_ARCHS:-}; do arch_options+=(--arch "${arch}"); done
+
+swift build --package-path "${project_directory}" --scratch-path "${scratch}" -c "${configuration}" "${arch_options[@]}" --product Nooksi \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks
-products="$(swift build --package-path "${project_directory}" --scratch-path "${scratch}" -c "${configuration}" --show-bin-path)"
+products="$(swift build --package-path "${project_directory}" --scratch-path "${scratch}" -c "${configuration}" "${arch_options[@]}" --show-bin-path)"
 
 rm -rf "${app}"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Frameworks" "${resources}"
@@ -50,7 +55,7 @@ rm -rf "${iconset:h}"
 plist="${app}/Contents/Info.plist"
 sed -e 's/\$(EXECUTABLE_NAME)/Nooksi/' -e 's/\$(PRODUCT_NAME)/nooksi/' \
     -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/com.chrisdemir.Nooksi/' -e 's/\$(MACOSX_DEPLOYMENT_TARGET)/26.0/' \
-    -e 's/\$(SPARKLE_FEED_URL)//' -e 's/\$(SPARKLE_PUBLIC_ED_KEY)//' \
+    -e "s|\$(SPARKLE_FEED_URL)|${SPARKLE_FEED_URL:-}|" -e "s|\$(SPARKLE_PUBLIC_ED_KEY)|${SPARKLE_PUBLIC_ED_KEY:-}|" \
     "${project_directory}/Nooksi/Info.plist" > "${plist}"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string AppIcon' "${plist}"
 print -n 'APPL????' > "${app}/Contents/PkgInfo"

@@ -712,14 +712,19 @@ private struct ActivitySettingsView: View {
 
 private struct AboutSettingsView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var updates: UpdateController
     @State private var confirmingReset = false
+
+    init(model: AppModel) {
+        self.model = model
+        _updates = ObservedObject(wrappedValue: model.updateController)
+    }
 
     private static func info(_ key: String, fallback: String) -> String {
         Bundle.main.object(forInfoDictionaryKey: key) as? String ?? fallback
     }
 
     var body: some View {
-        let hasUpdates = model.updateController.configurationState == .ready
         SettingsCard {
             HStack(spacing: 16) {
                 NooksiAppIconView(size: 64)
@@ -729,17 +734,29 @@ private struct AboutSettingsView: View {
                         .foregroundStyle(PremiumDesignTokens.secondary)
                 }
                 Spacer(minLength: 0)
-                Button("Nach Updates suchen …") { model.updateController.checkForUpdates() }.disabled(!hasUpdates)
             }
             .padding(14)
-            SettingsRow("Updates", value: hasUpdates ? String(localized: "Signierter Update-Kanal") : String(localized: "Im Entwicklungsbuild nicht konfiguriert"))
             SettingsRow("Bildschirmaufnahme", value: model.screenshotCaptureService.hasPermission() ? String(localized: "Erlaubt") : String(localized: "Nicht erlaubt"))
+        }
+
+        if updates.configurationState == .ready {
+            SettingsCard("Updates") {
+                SettingsRow(text: updateStatus) {
+                    Button(updates.pendingVersion == nil ? "Nach Updates suchen …" : "Installieren …") { updates.checkForUpdates() }
+                }
+                SettingsToggle("Automatisch nach Updates suchen", isOn: $updates.checksAutomatically)
+                if updates.checksAutomatically {
+                    SettingsToggle("Updates automatisch installieren", detail: "Lädt im Hintergrund und installiert beim Beenden von nooksi", isOn: $updates.installsAutomatically)
+                }
+            }
+        } else {
+            SettingsCard { SettingsRow("Updates", value: String(localized: "Im Entwicklungsbuild nicht konfiguriert")) }
         }
 
         SettingsCard("Datenschutz") {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "lock.shield.fill").font(.system(size: 16, weight: .semibold)).frame(width: 24)
-                Text("Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Keine Telemetrie.")
+                Text("Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Updates kommen von GitHub. Keine Telemetrie.")
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -761,5 +778,11 @@ private struct AboutSettingsView: View {
             Button("Abbrechen", role: .cancel) {}
             Button("Zurücksetzen", role: .destructive) { model.settings.resetAll() }
         }
+    }
+
+    private var updateStatus: Text {
+        if let version = updates.pendingVersion { return Text("nooksi \(version) ist da") }
+        guard let date = updates.lastCheck else { return Text("Noch nicht nach Updates gesucht") }
+        return Text("Zuletzt gesucht: \(date.formatted(date: .abbreviated, time: .shortened))")
     }
 }

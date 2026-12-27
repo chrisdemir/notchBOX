@@ -185,6 +185,21 @@ struct ActivityDescriptor: Identifiable, Codable, Equatable, Sendable {
         )
     }
 
+    static func update(version: String, now: Date = Date()) -> Self {
+        .init(
+            id: "update.\(version)",
+            kind: .system,
+            priority: .system,
+            title: String(format: String(localized: "nooksi %@ ist da"), version),
+            subtitle: String(localized: "Installieren über das Menüleisten-Symbol"),
+            symbol: "arrow.down.circle.fill",
+            actions: [.dismiss],
+            createdAt: now,
+            updatedAt: now,
+            expiresAt: now.addingTimeInterval(8)
+        )
+    }
+
     static func screenshot(title: String = String(localized: "Screenshot aufgenommen"), now: Date = Date()) -> Self {
         .init(
             id: "screenshot.\(UUID().uuidString)",

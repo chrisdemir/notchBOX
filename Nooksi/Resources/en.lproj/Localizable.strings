@@ -169,9 +169,17 @@
 "Starte Audio oder Video in einem unterstützten Browser und erlaube bei Bedarf die Automation." = "Start audio or video in a supported browser and allow automation if needed.";
 "Wird aktualisiert" = "Updating";
 "Updates" = "Updates";
-"Signierter Update-Kanal" = "Signed Update Channel";
 "Im Entwicklungsbuild nicht konfiguriert" = "Not Configured in Development Build";
 "Nach Updates suchen …" = "Check for Updates…";
+"Installieren …" = "Install…";
+"Update auf %@ installieren …" = "Install Update to %@…";
+"nooksi %@ ist da" = "nooksi %@ is available";
+"Installieren über das Menüleisten-Symbol" = "Install from the menu bar icon";
+"Automatisch nach Updates suchen" = "Check for updates automatically";
+"Updates automatisch installieren" = "Install updates automatically";
+"Lädt im Hintergrund und installiert beim Beenden von nooksi" = "Downloads in the background and installs when nooksi quits";
+"Noch nicht nach Updates gesucht" = "Not checked for updates yet";
+"Zuletzt gesucht: %@" = "Last checked: %@";
 
 "Heute" = "Today";
 "Woche" = "Week";
@@ -276,7 +284,7 @@
 "Deine Dateien und Termine bleiben auf deinem Mac." = "Your files and events stay on your Mac.";
 "Dieses Ausgabegerät unterstützt keine softwareseitige Lautstärkeregelung." = "This output device does not support software volume control.";
 "Einstellungen …" = "Settings…";
-"Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Keine Telemetrie." = "Settings, files, events and media stay local. Only your approximate location is sent to Open-Meteo for the weather. No telemetry.";
+"Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Updates kommen von GitHub. Keine Telemetrie." = "Settings, files, events and media stay local. Only your approximate location is sent to Open-Meteo for the weather. Updates come from GitHub. No telemetry.";
 "Entfernen" = "Remove";
 "Erlaubt" = "Allowed";
 "Fenster" = "Window";

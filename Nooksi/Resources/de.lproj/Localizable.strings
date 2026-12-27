@@ -169,9 +169,17 @@
 "Starte Audio oder Video in einem unterstützten Browser und erlaube bei Bedarf die Automation." = "Starte Audio oder Video in einem unterstützten Browser und erlaube bei Bedarf die Automation.";
 "Wird aktualisiert" = "Wird aktualisiert";
 "Updates" = "Updates";
-"Signierter Update-Kanal" = "Signierter Update-Kanal";
 "Im Entwicklungsbuild nicht konfiguriert" = "Im Entwicklungsbuild nicht konfiguriert";
 "Nach Updates suchen …" = "Nach Updates suchen …";
+"Installieren …" = "Installieren …";
+"Update auf %@ installieren …" = "Update auf %@ installieren …";
+"nooksi %@ ist da" = "nooksi %@ ist da";
+"Installieren über das Menüleisten-Symbol" = "Installieren über das Menüleisten-Symbol";
+"Automatisch nach Updates suchen" = "Automatisch nach Updates suchen";
+"Updates automatisch installieren" = "Updates automatisch installieren";
+"Lädt im Hintergrund und installiert beim Beenden von nooksi" = "Lädt im Hintergrund und installiert beim Beenden von nooksi";
+"Noch nicht nach Updates gesucht" = "Noch nicht nach Updates gesucht";
+"Zuletzt gesucht: %@" = "Zuletzt gesucht: %@";
 
 "Heute" = "Heute";
 "Woche" = "Woche";
@@ -276,7 +284,7 @@
 "Deine Dateien und Termine bleiben auf deinem Mac." = "Deine Dateien und Termine bleiben auf deinem Mac.";
 "Dieses Ausgabegerät unterstützt keine softwareseitige Lautstärkeregelung." = "Dieses Ausgabegerät unterstützt keine softwareseitige Lautstärkeregelung.";
 "Einstellungen …" = "Einstellungen …";
-"Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Keine Telemetrie." = "Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Keine Telemetrie.";
+"Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Updates kommen von GitHub. Keine Telemetrie." = "Einstellungen, Dateien, Termine und Medien bleiben lokal. Nur für das Wetter wird dein ungefährer Standort an Open-Meteo übertragen. Updates kommen von GitHub. Keine Telemetrie.";
 "Entfernen" = "Entfernen";
 "Erlaubt" = "Erlaubt";
 "Fenster" = "Fenster";
